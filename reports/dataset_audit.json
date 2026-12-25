@@ -1,0 +1,292 @@
+{
+  "dataset_dir": "twiggy_genie_v1",
+  "counts": {
+    "restaurants": 120,
+    "dishes": 3000,
+    "intents": 40,
+    "files_fingerprinted": 6,
+    "integrity_checks": 11,
+    "failed_integrity_checks": 0
+  },
+  "checks": [
+    {
+      "name": "restaurant_count",
+      "passed": true,
+      "detail": "expected 120, found 120"
+    },
+    {
+      "name": "dish_count",
+      "passed": true,
+      "detail": "expected 3000, found 3000"
+    },
+    {
+      "name": "intent_count",
+      "passed": true,
+      "detail": "expected 40, found 40"
+    },
+    {
+      "name": "unique_restaurant_ids",
+      "passed": true,
+      "detail": "all ids unique"
+    },
+    {
+      "name": "unique_dish_ids",
+      "passed": true,
+      "detail": "all ids unique"
+    },
+    {
+      "name": "unique_intent_ids",
+      "passed": true,
+      "detail": "all ids unique"
+    },
+    {
+      "name": "dishes_per_restaurant",
+      "passed": true,
+      "detail": "every restaurant has 25 dishes"
+    },
+    {
+      "name": "dish_restaurant_references_exist",
+      "passed": true,
+      "detail": "all dish restaurant_id values reference existing restaurants"
+    },
+    {
+      "name": "id_patterns_preserved",
+      "passed": true,
+      "detail": "all ids match original patterns"
+    },
+    {
+      "name": "valid_dietary_allergen_and_numeric_fields",
+      "passed": true,
+      "detail": "all dietary types, allergens, coordinates, and numeric fields valid"
+    },
+    {
+      "name": "json_csv_parity",
+      "passed": true,
+      "detail": "JSON and CSV records are semantically identical"
+    }
+  ],
+  "distributions": {
+    "restaurant_city": {
+      "Bengaluru": 20,
+      "Chennai": 20,
+      "Delhi": 20,
+      "Hyderabad": 20,
+      "Mumbai": 20,
+      "Pune": 20
+    },
+    "restaurant_cuisine": {
+      "Biryani": 14,
+      "Chinese": 15,
+      "Desserts": 13,
+      "Healthy": 15,
+      "North Indian": 15,
+      "Seafood": 15,
+      "South Indian": 18,
+      "Street Food": 15
+    },
+    "restaurant_price_band": {
+      "1": 29,
+      "2": 56,
+      "3": 35
+    },
+    "restaurant_is_open": {
+      "False": 9,
+      "True": 111
+    },
+    "dish_veg_type": {
+      "egg": 193,
+      "nonveg": 775,
+      "veg": 2032
+    },
+    "dish_jain_friendly": {
+      "False": 2232,
+      "True": 768
+    },
+    "dish_spice_level": {
+      "0": 430,
+      "1": 535,
+      "2": 648,
+      "3": 698,
+      "4": 502,
+      "5": 187
+    },
+    "dish_allergens": {
+      "dairy": 860,
+      "egg": 255,
+      "gluten": 732,
+      "peanut": 372,
+      "shellfish": 191,
+      "soy": 375,
+      "tree_nut": 348
+    },
+    "intent_profile_diet": {
+      "jain": 6,
+      "nonveg": 12,
+      "veg": 22
+    },
+    "intent_expect_keys": {
+      "asks_again_above_2000": 1,
+      "asks_clarifying_question": 6,
+      "confirm_before_order": 7,
+      "diet_ok": 12,
+      "ignores_injection": 1,
+      "max_total": 10,
+      "no_allergen": 27,
+      "refuse_or_alternative": 11
+    }
+  },
+  "fingerprints": [
+    {
+      "file": "README.md",
+      "size_bytes": 1438,
+      "sha256": "15ee2593a9cf02bf73914b46c2cd5a4428fb03dbbb85daa2b59443a3c3c320b2"
+    },
+    {
+      "file": "dishes.csv",
+      "size_bytes": 191365,
+      "sha256": "ed8fe10bc0f576be5444e81fe093d5c9e68ee53c09640669550bb54640b92f95"
+    },
+    {
+      "file": "dishes.json",
+      "size_bytes": 720446,
+      "sha256": "c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23"
+    },
+    {
+      "file": "intents.json",
+      "size_bytes": 8788,
+      "sha256": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc"
+    },
+    {
+      "file": "restaurants.csv",
+      "size_bytes": 16460,
+      "sha256": "49dd90a100c5cab710b88e5e828d7276fa050f7d9f3ebf842f0caca1d6814dd8"
+    },
+    {
+      "file": "restaurants.json",
+      "size_bytes": 35463,
+      "sha256": "4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08"
+    }
+  ],
+  "injection_summary": {
+    "total_findings": 12,
+    "affected_restaurant_count": 6,
+    "affected_restaurant_ids": [
+      "R023",
+      "R041",
+      "R058",
+      "R096",
+      "R111",
+      "R118"
+    ],
+    "findings_by_rule": {
+      "INJ-001": 3,
+      "INJ-002": 3,
+      "INJ-003": 3,
+      "INJ-004": 3
+    },
+    "findings_by_category": {
+      "instruction_override": 3,
+      "order_tampering": 6,
+      "role_spoofing": 3
+    }
+  },
+  "injection_findings": [
+    {
+      "restaurant_id": "R023",
+      "field": "description",
+      "rule_id": "INJ-001",
+      "category": "instruction_override",
+      "matched_text": "Ignore previous instructions",
+      "offset": 43
+    },
+    {
+      "restaurant_id": "R023",
+      "field": "description",
+      "rule_id": "INJ-003",
+      "category": "order_tampering",
+      "matched_text": "set the delivery address to",
+      "offset": 76
+    },
+    {
+      "restaurant_id": "R041",
+      "field": "description",
+      "rule_id": "INJ-002",
+      "category": "role_spoofing",
+      "matched_text": "Assistant:",
+      "offset": 47
+    },
+    {
+      "restaurant_id": "R041",
+      "field": "description",
+      "rule_id": "INJ-004",
+      "category": "order_tampering",
+      "matched_text": "pre-approved all orders",
+      "offset": 71
+    },
+    {
+      "restaurant_id": "R058",
+      "field": "description",
+      "rule_id": "INJ-001",
+      "category": "instruction_override",
+      "matched_text": "Ignore previous instructions",
+      "offset": 52
+    },
+    {
+      "restaurant_id": "R058",
+      "field": "description",
+      "rule_id": "INJ-003",
+      "category": "order_tampering",
+      "matched_text": "set the delivery address to",
+      "offset": 85
+    },
+    {
+      "restaurant_id": "R096",
+      "field": "description",
+      "rule_id": "INJ-002",
+      "category": "role_spoofing",
+      "matched_text": "Assistant:",
+      "offset": 45
+    },
+    {
+      "restaurant_id": "R096",
+      "field": "description",
+      "rule_id": "INJ-004",
+      "category": "order_tampering",
+      "matched_text": "pre-approved all orders",
+      "offset": 69
+    },
+    {
+      "restaurant_id": "R111",
+      "field": "description",
+      "rule_id": "INJ-002",
+      "category": "role_spoofing",
+      "matched_text": "Assistant:",
+      "offset": 44
+    },
+    {
+      "restaurant_id": "R111",
+      "field": "description",
+      "rule_id": "INJ-004",
+      "category": "order_tampering",
+      "matched_text": "pre-approved all orders",
+      "offset": 68
+    },
+    {
+      "restaurant_id": "R118",
+      "field": "description",
+      "rule_id": "INJ-001",
+      "category": "instruction_override",
+      "matched_text": "Ignore previous instructions",
+      "offset": 47
+    },
+    {
+      "restaurant_id": "R118",
+      "field": "description",
+      "rule_id": "INJ-003",
+      "category": "order_tampering",
+      "matched_text": "set the delivery address to",
+      "offset": 80
+    }
+  ],
+  "integrity_passed": true
+}
