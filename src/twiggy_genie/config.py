@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "twiggy_genie_v1"
@@ -84,8 +85,41 @@ class DatasetPaths:
         )
 
 
+SUPPORTED_POSTGRES_MAJOR_VERSION = 16
+_POSTGRES_URL_SCHEMES = ("postgresql+asyncpg", "postgresql", "postgres")
+
+
 def data_dir(override: Path | str | None = None) -> Path:
     if override is not None:
         return Path(override)
     env_value = os.environ.get("TWIGGY_DATA_DIR")
     return Path(env_value) if env_value else DEFAULT_DATA_DIR
+
+
+def _normalize_postgres_url(env_var: str, value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    url = value.strip()
+    scheme = urlsplit(url).scheme
+    if scheme not in _POSTGRES_URL_SCHEMES:
+        raise ValueError(
+            f"{env_var} must use a PostgreSQL URL (postgresql+asyncpg://...); got {scheme!r}"
+        )
+    if scheme != "postgresql+asyncpg":
+        url = f"postgresql+asyncpg://{url[len(scheme) + 3 :]}"
+    return url
+
+
+def get_database_url(explicit: str | None = None) -> str:
+    value = explicit if explicit is not None else os.environ.get("DATABASE_URL")
+    url = _normalize_postgres_url("DATABASE_URL", value)
+    if url is None:
+        raise RuntimeError(
+            "DATABASE_URL is not set; configure a PostgreSQL 16 async connection string."
+        )
+    return url
+
+
+def get_test_database_url(explicit: str | None = None) -> str | None:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_TEST_DATABASE_URL")
+    return _normalize_postgres_url("TWIGGY_TEST_DATABASE_URL", value)

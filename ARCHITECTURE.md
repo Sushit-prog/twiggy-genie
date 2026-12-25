@@ -1,14 +1,14 @@
 # Architecture
 
-P0 establishes the data foundation only. This document describes the implemented
-boundaries and the planned system boundaries for later phases. Nothing outside P0 is
-implemented here.
+P0 establishes the data foundation; P1A adds the PostgreSQL 16 persistence layer and
+catalog seeding. This document describes the implemented boundaries and the planned
+system boundaries for later phases. Nothing outside P0/P1A is implemented here.
 
-## Implemented boundaries (P0)
+## Implemented boundaries (P0 + P1A)
 
 ```
 dataset (data/twiggy_genie_v1/, read-only)
-    -> config.py (paths, observed bounds, expected counts)
+    -> config.py (paths, observed bounds, expected counts, DATABASE_URL)
     -> data/loader.py (strict JSON + CSV parsing -> validated Pydantic bundle)
     -> data/validation.py (11 deterministic integrity checks)
     -> data/injection.py (static regex audit of descriptions)
@@ -19,7 +19,14 @@ dataset (data/twiggy_genie_v1/, read-only)
 
 models/catalog.py  (Restaurant, Dish, UserProfile, EvaluationIntent, enums)
 models/audit.py    (CheckResult, Fingerprint, InjectionFinding, AuditReport)
-db/schema.py       (PostgreSQL-compatible ORM tables, definitions only)
+
+db/schema.py       (10 ORM tables: catalog, users/profiles, cart, order, confirmation)
+db/session.py      (asyncpg AsyncEngine, async_sessionmaker, session_scope)
+db/seed.py         (transactional idempotent catalog upsert using P0 loader/validation)
+db/cli.py          (`twiggy-db init`, `twiggy-db seed`)
+alembic/           (async env.py, 0001_initial_schema.py)
+                       |
+                       -> PostgreSQL 16 (compose.yaml for local development)
 ```
 
 ### Design decisions
@@ -44,9 +51,23 @@ db/schema.py       (PostgreSQL-compatible ORM tables, definitions only)
 - **Evaluation intent structure without outcome logic.** `EvaluationIntent` and
   `EvaluationExpectation` validate structure and allow extra expectation keys; P0 does
   not interpret or hardcode expected evaluation results.
-- **PostgreSQL-compatible schema (definitions only).** `Numeric`, `Boolean`, `SmallInteger`,
-  `Text`, `String`, and `JSON().with_variant(JSONB, "postgresql")` with foreign keys and
-  indexes. No engine, connection, migration, or seeding in P0.
+- **PostgreSQL 16 schema and migrations (P1A).** `Numeric`, `Boolean`, `SmallInteger`,
+  `Text`, `String`, `UUID`, `TIMESTAMPTZ`, and `JSONB`, with named foreign keys, check
+  constraints, unique constraints, and indexes. `alembic/versions/0001_initial_schema.py`
+  reproduces `Base.metadata`; `alembic check` verifies parity against a live database.
+- **Async database layer (P1A).** `asyncpg` via SQLAlchemy 2.x `AsyncEngine`;
+  `DATABASE_URL` must target PostgreSQL (SQLite rejected). Database code lives under
+  `twiggy_genie.db` and is independent of API and agent logic.
+- **Idempotent catalog seeding (P1A).** `seed_catalog()` uses the P0 loader and validator,
+  then explicitly splits new vs existing IDs to issue `ON CONFLICT DO NOTHING` inserts and
+  `ON CONFLICT DO UPDATE` updates in one transaction; no `xmax` or other system-column
+  heuristics are used for metrics. Reruns produce zero duplicates.
+- **Order ownership and snapshots (P1A).** Every cart and order has a NOT NULL `user_id`;
+  `order_confirmations` uses a composite FK `(order_id, user_id) -> orders(id, user_id)` to
+  enforce ownership in PostgreSQL. `order_items` stores `dish_id_snapshot`,
+  `name_snapshot`, `quantity`, and `unit_price` as purchase snapshots independent of later
+  dish changes (`dish_id` FK is nullable `SET NULL`). Confirmation tokens are stored only
+  as SHA-256 `token_hash`, with `expires_at` and `used_at`; no confirmation logic exists yet.
 
 ## Trust boundary for future phases
 
@@ -64,7 +85,8 @@ of novel or obfuscated prompt injections. In the future agent layer:
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Persistence / seeding | Load the audited catalog into PostgreSQL via `db/schema.py` | Planned |
+| Persistence / seeding | PostgreSQL 16 migrations and idempotent catalog seeding | Implemented (P1A) |
+| Authentication | User identity/credentials and auth endpoints | Planned |
 | Commerce API | Menu/cart/order endpoints backed by the DB | Planned |
 | MCP tool layer | Typed, policy-bounded tools over catalog and cart state | Planned |
 | Agent orchestration | Intent interpretation, tool calling, clarifications, confirmation | Planned |
@@ -79,3 +101,6 @@ of novel or obfuscated prompt injections. In the future agent layer:
   verbatim and flagged by the audit (not sanitized).
 - ETA computation (`prep_minutes` + travel time) and `is_open` order gating are noted in
   the supplied README but belong to future commerce/agent phases.
+- Live PostgreSQL 16 integration tests require `TWIGGY_TEST_DATABASE_URL` and a running
+  PostgreSQL 16 instance (via `compose.yaml`); without it they skip with an explicit
+  reason, and a configured but unreachable URL fails rather than skipping.
