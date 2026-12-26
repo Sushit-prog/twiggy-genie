@@ -14,6 +14,7 @@ from twiggy_genie.db import (
     EvaluationIntentORM,
     OrderConfirmationORM,
     OrderItemORM,
+    OrderLifecycleEventORM,
     OrderORM,
     RestaurantORM,
     UserORM,
@@ -31,6 +32,7 @@ EXPECTED_TABLES = {
     "orders",
     "order_items",
     "order_confirmations",
+    "order_lifecycle_events",
 }
 
 
@@ -91,29 +93,58 @@ def test_user_and_profile_relationship_is_optional_one_to_one() -> None:
     assert UserORM.profile.property.uselist is False
 
 
-def test_carts_and_cart_items_enforce_user_and_dish_constraints() -> None:
+def test_carts_and_cart_items_enforce_restaurant_and_approval_constraints() -> None:
     cart_table = CartORM.__table__
     assert cart_table.c.user_id.nullable is False
-    assert "uq_carts_user_id" in {
+    assert cart_table.c.restaurant_id.nullable is True
+    assert cart_table.c.version.nullable is False
+    assert {
         c.name for c in cart_table.constraints if isinstance(c, UniqueConstraint)
+    } == {"uq_carts_user_id", "uq_carts_id_user_id", "uq_carts_id_restaurant_id"}
+    assert "fk_carts_restaurant_id" in {
+        c.name for c in cart_table.constraints if isinstance(c, ForeignKeyConstraint)
     }
-    assert any(fk.target_fullname == "users.id" for fk in cart_table.foreign_keys)
+    assert "ck_carts_version_positive" in {
+        c.name for c in cart_table.constraints if isinstance(c, CheckConstraint)
+    }
+    assert "ix_carts_restaurant_id" in {i.name for i in cart_table.indexes}
 
     item_table = CartItemORM.__table__
+    assert item_table.c.restaurant_id.nullable is False
+    assert item_table.c.name_at_add.nullable is False
     assert "uq_cart_items_cart_id_dish_id" in {
         c.name for c in item_table.constraints if isinstance(c, UniqueConstraint)
     }
-    dish_fks = [fk for fk in item_table.foreign_keys if fk.parent.name == "dish_id"]
-    assert len(dish_fks) == 1
-    assert dish_fks[0].target_fullname == "dishes.id"
-    assert dish_fks[0].ondelete == "RESTRICT"
+    fk_names = {
+        c.name: (
+            {col.name for col in c.columns},
+            {e.target_fullname for e in c.elements},
+            c.ondelete,
+        )
+        for c in item_table.constraints
+        if isinstance(c, ForeignKeyConstraint)
+    }
+    assert fk_names["fk_cart_items_cart_id"] == ({"cart_id"}, {"carts.id"}, "RESTRICT")
+    assert fk_names["fk_cart_items_dish_id"] == ({"dish_id"}, {"dishes.id"}, "RESTRICT")
+    assert fk_names["fk_cart_items_cart_restaurant"] == (
+        {"cart_id", "restaurant_id"},
+        {"carts.id", "carts.restaurant_id"},
+        "RESTRICT",
+    )
+    assert fk_names["fk_cart_items_dish_restaurant"] == (
+        {"dish_id", "restaurant_id"},
+        {"dishes.id", "dishes.restaurant_id"},
+        "RESTRICT",
+    )
     assert "ck_cart_items_quantity_positive" in {
         c.name for c in item_table.constraints if isinstance(c, CheckConstraint)
     }
+    assert "ix_cart_items_restaurant_id" in {i.name for i in item_table.indexes}
 
 
-def test_order_items_are_independent_snapshots() -> None:
+def test_order_items_are_immutable_dish_snapshots() -> None:
     table = OrderItemORM.__table__
+    assert "dish_id" not in table.c
     for column_name in (
         "dish_id_snapshot",
         "name_snapshot",
@@ -122,46 +153,120 @@ def test_order_items_are_independent_snapshots() -> None:
         "line_total",
     ):
         assert table.c[column_name].nullable is False
-    assert table.c.dish_id.nullable is True
-    dish_fks = [fk for fk in table.foreign_keys if fk.parent.name == "dish_id"]
-    assert len(dish_fks) == 1
-    assert dish_fks[0].ondelete == "SET NULL"
-    assert not any(
-        fk.parent.name in {"dish_id_snapshot", "name_snapshot", "unit_price"}
-        for fk in table.foreign_keys
-    )
+    fks = [c for c in table.constraints if isinstance(c, ForeignKeyConstraint)]
+    assert len(fks) == 1
+    assert fks[0].name == "fk_order_items_order_id"
+    assert {col.name for col in fks[0].columns} == {"order_id"}
+    assert {e.target_fullname for e in fks[0].elements} == {"orders.id"}
+    assert fks[0].ondelete == "RESTRICT"
+    assert "ck_order_items_line_total_matches" in {
+        c.name for c in table.constraints if isinstance(c, CheckConstraint)
+    }
+    assert "ix_order_items_dish_id_snapshot" in {i.name for i in table.indexes}
 
 
-def test_orders_and_confirmations_enforce_ownership_and_single_use_fields() -> None:
+def test_orders_and_confirmations_enforce_approval_and_redemption_invariants() -> None:
     order_table = OrderORM.__table__
     assert order_table.c.user_id.nullable is False
+    assert order_table.c.confirmation_id.nullable is False
+    assert order_table.c.confirmed_at.nullable is False
+    assert order_table.c.cancelled_at.nullable is True
     assert "uq_orders_id_user_id" in {
         c.name for c in order_table.constraints if isinstance(c, UniqueConstraint)
     }
+    order_fks = {
+        c.name: ({col.name for col in c.columns}, {e.target_fullname for e in c.elements})
+        for c in order_table.constraints
+        if isinstance(c, ForeignKeyConstraint)
+    }
+    assert order_fks["fk_orders_confirmation_user"] == (
+        {"confirmation_id", "user_id"},
+        {"order_confirmations.id", "order_confirmations.user_id"},
+    )
+    assert order_fks["fk_orders_confirmation_restaurant"] == (
+        {"confirmation_id", "restaurant_id"},
+        {"order_confirmations.id", "order_confirmations.restaurant_id"},
+    )
+    assert {"ck_orders_status", "ck_orders_cancellation_state"} <= {
+        c.name for c in order_table.constraints if isinstance(c, CheckConstraint)
+    }
+    assert "ix_orders_confirmation_id" in {i.name for i in order_table.indexes}
 
     confirmation_table = OrderConfirmationORM.__table__
     unique_names = {
         c.name for c in confirmation_table.constraints if isinstance(c, UniqueConstraint)
     }
-    assert "uq_order_confirmations_order_id" in unique_names
-    assert "uq_order_confirmations_token_hash" in unique_names
+    assert unique_names == {
+        "uq_order_confirmations_token_hash",
+        "uq_order_confirmations_cart_version",
+        "uq_order_confirmations_id_user_id",
+        "uq_order_confirmations_id_restaurant_id",
+    }
     assert "token" not in confirmation_table.c
     assert "raw_token" not in confirmation_table.c
-    assert confirmation_table.c.token_hash.nullable is False
-    assert confirmation_table.c.expires_at.nullable is False
-    assert "used_at" in confirmation_table.c
+    assert "order_id" not in confirmation_table.c
+    for column_name in (
+        "cart_id",
+        "restaurant_id",
+        "cart_version",
+        "cart_fingerprint",
+        "total_amount",
+        "currency",
+        "key_id",
+        "token_hash",
+        "expires_at",
+    ):
+        assert confirmation_table.c[column_name].nullable is False
+    assert confirmation_table.c.used_at.nullable is True
+    assert confirmation_table.c.revoked_at.nullable is True
 
     composite_fks = [
         c for c in confirmation_table.constraints if isinstance(c, ForeignKeyConstraint)
     ]
     assert any(
-        {col.name for col in c.columns} == {"order_id", "user_id"}
-        and {col.target_fullname for col in c.elements} == {"orders.id", "orders.user_id"}
+        {col.name for col in c.columns} == {"cart_id", "user_id"}
+        and {col.target_fullname for col in c.elements} == {"carts.id", "carts.user_id"}
         for c in composite_fks
     )
-    assert "ck_order_confirmations_expires_after_created" in {
-        c.name for c in confirmation_table.constraints if isinstance(c, CheckConstraint)
-    }
+    assert not any(
+        {col.name for col in c.columns} == {"cart_id", "restaurant_id"}
+        and {col.target_fullname for col in c.elements}
+        == {"carts.id", "carts.restaurant_id"}
+        for c in composite_fks
+    )
+    assert any(
+        c.name == "fk_order_confirmations_restaurant_id"
+        and {col.name for col in c.columns} == {"restaurant_id"}
+        and {col.target_fullname for col in c.elements} == {"restaurants.id"}
+        for c in composite_fks
+    )
+    checks = {c.name for c in confirmation_table.constraints if isinstance(c, CheckConstraint)}
+    assert {
+        "ck_order_confirmations_cart_version_positive",
+        "ck_order_confirmations_cart_fingerprint_hex",
+        "ck_order_confirmations_token_hash_hex",
+        "ck_order_confirmations_key_id_format",
+        "ck_order_confirmations_currency_format",
+        "ck_order_confirmations_total_amount_non_negative",
+        "ck_order_confirmations_expires_after_created",
+        "ck_order_confirmations_used_after_created",
+        "ck_order_confirmations_revoked_after_created",
+    } <= checks
+
+
+def test_order_lifecycle_events_metadata_constraints() -> None:
+    table = OrderLifecycleEventORM.__table__
+    checks = {c.name for c in table.constraints if isinstance(c, CheckConstraint)}
+    uniques = {c.name for c in table.constraints if isinstance(c, UniqueConstraint)}
+    foreign_keys = {c.name for c in table.constraints if isinstance(c, ForeignKeyConstraint)}
+    assert "ck_order_lifecycle_events_status" in checks
+    assert {
+        "uq_order_lifecycle_events_order_step",
+        "uq_order_lifecycle_events_order_status",
+    } <= uniques
+    assert "fk_order_lifecycle_events_order_user" in foreign_keys
+    assert table.c.step.nullable is False
+    assert table.c.status.nullable is False
 
 
 def test_database_url_requires_postgresql(monkeypatch: pytest.MonkeyPatch) -> None:

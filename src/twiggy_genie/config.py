@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -123,3 +125,98 @@ def get_database_url(explicit: str | None = None) -> str:
 def get_test_database_url(explicit: str | None = None) -> str | None:
     value = explicit if explicit is not None else os.environ.get("TWIGGY_TEST_DATABASE_URL")
     return _normalize_postgres_url("TWIGGY_TEST_DATABASE_URL", value)
+
+
+def get_app_database_url(explicit: str | None = None) -> str:
+    value = explicit if explicit is not None else os.environ.get("APP_DATABASE_URL")
+    url = _normalize_postgres_url("APP_DATABASE_URL", value)
+    if url is None:
+        raise RuntimeError(
+            "APP_DATABASE_URL is not set; configure the twiggy_app PostgreSQL connection string."
+        )
+    return url
+
+
+def get_test_app_database_url(explicit: str | None = None) -> str | None:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_TEST_APP_DATABASE_URL")
+    return _normalize_postgres_url("TWIGGY_TEST_APP_DATABASE_URL", value)
+
+
+AUTH_SECRET_MIN_LENGTH = 32
+AUTH_TOKEN_TTL_DEFAULT_SECONDS = 24 * 60 * 60
+
+
+def get_auth_secret(explicit: str | None = None) -> str:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_AUTH_SECRET")
+    if not value or len(value) < AUTH_SECRET_MIN_LENGTH:
+        raise RuntimeError(
+            "TWIGGY_AUTH_SECRET is not set or too short; "
+            f"configure at least {AUTH_SECRET_MIN_LENGTH} secret characters."
+        )
+    return value
+
+
+def get_auth_token_ttl_seconds(explicit: int | str | None = None) -> int:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_AUTH_TOKEN_TTL_SECONDS")
+    ttl = AUTH_TOKEN_TTL_DEFAULT_SECONDS if value is None or value == "" else int(value)
+    if ttl < 1:
+        raise ValueError("auth token TTL must be positive")
+    return ttl
+
+
+CONFIRMATION_TTL_DEFAULT_SECONDS = 600
+CONFIRMATION_TTL_MAX_SECONDS = 900
+CONFIRMATION_PEPPER_MIN_LENGTH = 32
+
+
+def get_confirmation_peppers(explicit: str | None = None) -> dict[str, str]:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_CONFIRMATION_PEPPERS")
+    if not value or not value.strip():
+        raise RuntimeError(
+            "TWIGGY_CONFIRMATION_PEPPERS is not set; "
+            "configure HMAC pepper keys outside the database."
+        )
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError("TWIGGY_CONFIRMATION_PEPPERS must contain a JSON object") from exc
+    if not isinstance(parsed, dict) or not parsed:
+        raise ValueError("TWIGGY_CONFIRMATION_PEPPERS must be a non-empty JSON object")
+    peppers: dict[str, str] = {}
+    for key_id, pepper in parsed.items():
+        if not isinstance(key_id, str) or not isinstance(pepper, str):
+            raise ValueError("TWIGGY_CONFIRMATION_PEPPERS keys and values must be strings")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key_id):
+            raise ValueError(f"invalid confirmation key id: {key_id!r}")
+        if len(pepper) < CONFIRMATION_PEPPER_MIN_LENGTH:
+            raise ValueError(f"confirmation pepper for key {key_id!r} is too short")
+        peppers[key_id] = pepper
+    return peppers
+
+
+def get_active_confirmation_key_id(
+    peppers: dict[str, str], explicit: str | None = None
+) -> str:
+    key_id = (
+        explicit if explicit is not None else os.environ.get("TWIGGY_ACTIVE_CONFIRMATION_KEY_ID")
+    )
+    if not key_id:
+        if len(peppers) == 1:
+            return next(iter(peppers))
+        raise RuntimeError(
+            "TWIGGY_ACTIVE_CONFIRMATION_KEY_ID is required when multiple peppers are configured."
+        )
+    if key_id not in peppers:
+        raise ValueError(f"active confirmation key id {key_id!r} is not configured")
+    return key_id
+
+
+def get_confirmation_ttl_seconds(explicit: int | str | None = None) -> int:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_CONFIRMATION_TTL_SECONDS")
+    ttl = CONFIRMATION_TTL_DEFAULT_SECONDS if value is None or value == "" else int(value)
+    if ttl < 1 or ttl > CONFIRMATION_TTL_MAX_SECONDS:
+        raise ValueError(
+            "confirmation TTL must be between 1 and "
+            f"{CONFIRMATION_TTL_MAX_SECONDS} seconds"
+        )
+    return ttl

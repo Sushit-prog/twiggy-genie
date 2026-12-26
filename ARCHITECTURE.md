@@ -20,7 +20,7 @@ dataset (data/twiggy_genie_v1/, read-only)
 models/catalog.py  (Restaurant, Dish, UserProfile, EvaluationIntent, enums)
 models/audit.py    (CheckResult, Fingerprint, InjectionFinding, AuditReport)
 
-db/schema.py       (10 ORM tables: catalog, users/profiles, cart, order, confirmation)
+db/schema.py       (10 ORM tables: 6 UUID PKs, 2 String(16) PKs, 2 Integer PKs)
 db/session.py      (asyncpg AsyncEngine, async_sessionmaker, session_scope)
 db/seed.py         (transactional idempotent catalog upsert using P0 loader/validation)
 db/cli.py          (`twiggy-db init`, `twiggy-db seed`)
@@ -58,16 +58,30 @@ alembic/           (async env.py, 0001_initial_schema.py)
 - **Async database layer (P1A).** `asyncpg` via SQLAlchemy 2.x `AsyncEngine`;
   `DATABASE_URL` must target PostgreSQL (SQLite rejected). Database code lives under
   `twiggy_genie.db` and is independent of API and agent logic.
-- **Idempotent catalog seeding (P1A).** `seed_catalog()` uses the P0 loader and validator,
-  then explicitly splits new vs existing IDs to issue `ON CONFLICT DO NOTHING` inserts and
-  `ON CONFLICT DO UPDATE` updates in one transaction; no `xmax` or other system-column
-  heuristics are used for metrics. Reruns produce zero duplicates.
+- **Idempotent catalog seeding (P1A).** `seed_catalog()` uses the P0 loader and validator
+  before any writes, then explicitly splits new vs existing IDs to issue
+  `ON CONFLICT DO NOTHING` inserts and `ON CONFLICT DO UPDATE` updates in one transaction;
+  no `xmax` or other system-column heuristics are used for metrics. Reruns produce zero
+  duplicates. With `commit=True` it commits only when it owns the transaction (no active
+  transaction on entry); if the caller already has an active transaction, the caller
+  remains responsible for commit/rollback. With `commit=False`, transaction management
+  always belongs to the caller. Errors inside an owned transaction roll back automatically,
+  leaving no partial catalog changes.
 - **Order ownership and snapshots (P1A).** Every cart and order has a NOT NULL `user_id`;
   `order_confirmations` uses a composite FK `(order_id, user_id) -> orders(id, user_id)` to
   enforce ownership in PostgreSQL. `order_items` stores `dish_id_snapshot`,
-  `name_snapshot`, `quantity`, and `unit_price` as purchase snapshots independent of later
-  dish changes (`dish_id` FK is nullable `SET NULL`). Confirmation tokens are stored only
-  as SHA-256 `token_hash`, with `expires_at` and `used_at`; no confirmation logic exists yet.
+  `name_snapshot`, `quantity`, `unit_price`, and `line_total` as purchase snapshots
+  independent of later dish changes (`dish_id` FK is nullable `SET NULL`). Snapshot
+  independence is structural, but **immutability is application-level**, not
+  database-enforced: no triggers or column-level `UPDATE` restrictions stop direct SQL
+  updates to snapshot columns.
+- **Confirmation constraints and limitations (P1A).** Tokens are stored only as SHA-256
+  `token_hash` with `uq_order_confirmations_order_id`, `uq_order_confirmations_token_hash`,
+  `expires_at`, `used_at`, `ck_order_confirmations_expires_after_created`, and the composite
+  ownership FK. Limitations: `token_hash` has no hex-format check, single-use (`used_at`)
+  and expiry checks are not DB-enforced, `orders.confirmed_at` is not synchronized, and
+  `order_id` is constrained only via the composite `(order_id, user_id)` FK. No
+  confirmation logic exists yet.
 
 ## Trust boundary for future phases
 

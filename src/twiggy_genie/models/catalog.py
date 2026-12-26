@@ -30,6 +30,7 @@ class ProfileDiet(StrEnum):
     veg = "veg"
     nonveg = "nonveg"
     jain = "jain"
+    eggetarian = "eggetarian"
 
 
 class Allergen(StrEnum):

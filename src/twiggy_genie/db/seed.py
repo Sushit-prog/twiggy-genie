@@ -129,12 +129,20 @@ async def seed_catalog(
     *,
     commit: bool = True,
 ) -> SeedResult:
+    """Upsert restaurants and dishes transactionally from the validated dataset.
+
+    With ``commit=True``, this function commits only when it owns the transaction
+    (the session has no active transaction on entry). If the caller already has an
+    active transaction, the caller remains responsible for commit/rollback.
+    With ``commit=False``, transaction management always belongs to the caller.
+    Validation runs before any writes; errors inside an owned transaction roll back.
+    """
     if bundle is None:
         bundle = load_dataset(root)
     run_validation(bundle)
 
     owns_transaction = not session.in_transaction()
-    context = session.begin() if owns_transaction else nullcontext()
+    context = session.begin() if owns_transaction and commit else nullcontext()
     async with context:
         existing_restaurant_ids = set((await session.scalars(select(RestaurantORM.id))).all())
         existing_dish_ids = set((await session.scalars(select(DishORM.id))).all())
@@ -156,9 +164,6 @@ async def seed_catalog(
             existing_dish_ids,
             _DISH_UPDATE_COLUMNS,
         )
-
-    if owns_transaction and commit:
-        await session.commit()
 
     return SeedResult(
         restaurants_inserted=restaurants_inserted,
