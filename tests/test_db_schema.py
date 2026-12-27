@@ -33,6 +33,7 @@ EXPECTED_TABLES = {
     "order_items",
     "order_confirmations",
     "order_lifecycle_events",
+    "user_credentials",
 }
 
 

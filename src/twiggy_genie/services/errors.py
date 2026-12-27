@@ -55,6 +55,10 @@ class OrderAlreadyCancelledError(P2ServiceError):
     code = "order_not_cancellable"
 
 
+class EmailAlreadyRegisteredError(P2ServiceError):
+    code = "email_already_registered"
+
+
 class ConfigurationError(P2ServiceError):
     code = "configuration_error"
 
@@ -80,6 +84,7 @@ _PREFIX_ERRORS: tuple[tuple[str, type[P2ServiceError]], ...] = (
     ("P2: order cannot be cancelled", OrderAlreadyCancelledError),
     ("P2: cancellation timestamp precedes confirmation", OrderAlreadyCancelledError),
     ("P2: confirmation expiry is out of range", ConfigurationError),
+    ("P2: email already registered", EmailAlreadyRegisteredError),
 )
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -232,6 +233,23 @@ def get_confirmation_ttl_seconds(explicit: int | str | None = None) -> int:
     return ttl
 
 
+SIM_STEP_DEFAULT_SECONDS = 20.0
+SIM_STEP_MIN_SECONDS = 0.05
+
+
+def get_sim_step_seconds(explicit: int | float | str | None = None) -> float:
+    value = explicit if explicit is not None else os.environ.get("TWIGGY_SIM_STEP_SECONDS")
+    try:
+        step = SIM_STEP_DEFAULT_SECONDS if value is None or value == "" else float(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigurationError("TWIGGY_SIM_STEP_SECONDS must be a number") from exc
+    if not math.isfinite(step) or step < SIM_STEP_MIN_SECONDS:
+        raise ConfigurationError(
+            f"TWIGGY_SIM_STEP_SECONDS must be at least {SIM_STEP_MIN_SECONDS} seconds"
+        )
+    return step
+
+
 def validate_startup_config(*, require_database_urls: bool = True) -> None:
     if require_database_urls:
         get_database_url()
@@ -241,6 +259,7 @@ def validate_startup_config(*, require_database_urls: bool = True) -> None:
     peppers = get_confirmation_peppers()
     get_active_confirmation_key_id(peppers)
     get_confirmation_ttl_seconds()
+    get_sim_step_seconds()
     provider = (os.environ.get("TWIGGY_LLM_PROVIDER") or "deterministic").strip().lower()
     if provider in {"google", "gemini"} and not (
         os.environ.get("TWIGGY_LLM_API_KEY")

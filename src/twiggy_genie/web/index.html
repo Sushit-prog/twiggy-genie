@@ -20,9 +20,63 @@
 
   <main class="layout">
     <section class="panel chat-panel">
-      <div id="setup-panel" class="setup-card">
-        <h2>Start a Genie session</h2>
-        <p class="muted">This demo uses the existing evaluation profile endpoint. M1 signup and login are not implemented yet.</p>
+      <div id="auth-panel" class="setup-card">
+        <h2>Sign up or log in</h2>
+        <p class="muted">Create an account with your dietary profile, or log in to reuse your bearer token with MCP clients.</p>
+        <div class="mode-tabs">
+          <button id="mode-signup" class="button primary" type="button">Sign up</button>
+          <button id="mode-login" class="button ghost" type="button">Log in</button>
+          <button id="show-eval" class="button ghost" type="button">Use eval profile</button>
+        </div>
+        <form id="auth-form" class="setup-form">
+          <label>Email
+            <input id="auth-email" type="email" autocomplete="email" required>
+          </label>
+          <label id="auth-password-field">Password
+            <input id="auth-password" type="password" autocomplete="new-password" minlength="8" required>
+          </label>
+          <div id="signup-profile-fields" class="setup-form-grid">
+            <label>Diet
+              <select id="auth-diet" name="diet">
+                <option value="veg">veg</option>
+                <option value="nonveg">nonveg</option>
+                <option value="jain">jain</option>
+                <option value="eggetarian">eggetarian</option>
+              </select>
+            </label>
+            <label>City
+              <select id="auth-city" name="city">
+                <option value="Bengaluru">Bengaluru</option>
+                <option value="Mumbai">Mumbai</option>
+                <option value="Delhi">Delhi</option>
+                <option value="Hyderabad">Hyderabad</option>
+                <option value="Chennai">Chennai</option>
+                <option value="Pune">Pune</option>
+              </select>
+            </label>
+            <label class="full-row">Budget (optional, whole rupees)
+              <input id="auth-budget" name="budget" type="number" min="1" placeholder="e.g. 500">
+            </label>
+            <fieldset class="full-row">
+              <legend>Allergens to avoid</legend>
+              <div id="auth-allergen-boxes" class="checkbox-grid"></div>
+            </fieldset>
+          </div>
+          <div class="setup-actions">
+            <button id="auth-submit" class="button primary" type="submit">Create account</button>
+            <span id="auth-error" class="error-text" role="alert"></span>
+          </div>
+        </form>
+        <div id="issued-token-box" class="token-box hidden">
+          <p class="muted small">Copy this bearer token into your MCP client:</p>
+          <code id="issued-token"></code>
+          <button id="copy-token-button" class="button ghost" type="button">Copy token</button>
+        </div>
+      </div>
+
+      <div id="setup-panel" class="setup-card hidden">
+        <h2>Start an eval session</h2>
+        <p class="muted">Create a temporary evaluation profile without an account, or paste an existing bearer token.</p>
         <form id="setup-form" class="setup-form">
           <label>Diet
             <select id="setup-diet" name="diet">
@@ -54,6 +108,7 @@
           </label>
           <div class="setup-actions">
             <button id="start-button" class="button primary" type="submit">Open Genie</button>
+            <button id="show-auth" class="button ghost" type="button">Sign up / Log in</button>
             <span id="setup-error" class="error-text" role="alert"></span>
           </div>
         </form>

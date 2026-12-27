@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -39,6 +40,55 @@ class EvalTokenResponse(BaseModel):
     token: str
     token_type: str = "bearer"
     user_id: uuid.UUID
+    profile: EvalProfileResponse
+
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _normalize_email(value: str) -> str:
+    email = value.strip().lower()
+    if len(email) < 3 or len(email) > 320 or not _EMAIL_PATTERN.fullmatch(email):
+        raise ValueError("invalid email address")
+    return email
+
+
+class SignupRequest(StrictModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=128)
+    diet: ProfileDiet
+    allergens: list[Allergen] = Field(default_factory=list)
+    city: City
+    budget: int | None = Field(default=None, gt=0)
+
+    @field_validator("email")
+    @classmethod
+    def normalized_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+    @field_validator("allergens")
+    @classmethod
+    def unique_allergens(cls, value: list[Allergen]) -> list[Allergen]:
+        if len(set(value)) != len(value):
+            raise ValueError("allergens must be unique")
+        return value
+
+
+class LoginRequest(StrictModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalized_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+
+class AuthTokenResponse(BaseModel):
+    token: str
+    token_type: str = "bearer"
+    user_id: uuid.UUID
+    email: str
     profile: EvalProfileResponse
 
 

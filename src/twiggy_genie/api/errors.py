@@ -18,6 +18,7 @@ from twiggy_genie.services.errors import (
     CatalogChangedError,
     ConfirmationInvalidError,
     DishUnavailableError,
+    EmailAlreadyRegisteredError,
     EmptyCartError,
     InvalidQuantityError,
     MixedRestaurantError,
@@ -47,6 +48,7 @@ _P2_MAPPING: tuple[tuple[type[P2ServiceError], int, str, str], ...] = (
     (ConfirmationInvalidError, 422, "confirmation_invalid", "Invalid or expired confirmation"),
     (OrderNotFoundError, 404, "order_not_found", "Order not found"),
     (OrderAlreadyCancelledError, 409, "order_not_cancellable", "Order cannot be cancelled"),
+    (EmailAlreadyRegisteredError, 409, "email_already_registered", "Email is already registered"),
 )
 
 
@@ -72,8 +74,10 @@ def map_p2_error(exc: P2ServiceError) -> tuple[int, str, str, dict[str, Any] | N
         return 409, "invalid_lifecycle_transition", "Invalid lifecycle transition", None
     if "P2: user profile is immutable" in message:
         return 409, "profile_immutable", "Profile cannot be changed", None
-    if "P2: invalid eval " in message:
-        return 422, "invalid_profile", "Invalid eval profile", None
+    if "P2: invalid eval " in message or "P2: invalid profile " in message:
+        return 422, "invalid_profile", "Invalid profile", None
+    if "P2: invalid email" in message:
+        return 422, "invalid_request", "Invalid email", None
     if "P2: order lifecycle state missing" in message:
         return 409, "invalid_lifecycle_transition", "Order lifecycle state missing", None
     for error_type, status, code, public_message in _P2_MAPPING:

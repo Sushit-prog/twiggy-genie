@@ -122,9 +122,27 @@ class UserORM(Base):
     )
 
     profile: Mapped[UserProfileORM | None] = relationship(back_populates="user", uselist=False)
+    credentials: Mapped[UserCredentialORM | None] = relationship(
+        back_populates="user", uselist=False
+    )
     cart: Mapped[CartORM | None] = relationship(back_populates="user", uselist=False)
     orders: Mapped[list[OrderORM]] = relationship(back_populates="user")
     confirmations: Mapped[list[OrderConfirmationORM]] = relationship(back_populates="user")
+
+
+class UserCredentialORM(Base):
+    __tablename__ = "user_credentials"
+    __table_args__ = (UniqueConstraint("email", name="uq_user_credentials_email"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_user_credentials_user_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    user: Mapped[UserORM] = relationship(back_populates="credentials")
 
 
 class CartORM(Base):

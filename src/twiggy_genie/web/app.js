@@ -780,6 +780,7 @@
 
   function showChatView() {
     $("setup-panel").classList.add("hidden");
+    $("auth-panel").classList.add("hidden");
     $("chat-area").classList.remove("hidden");
     renderProfileBar();
     renderCart(state.cart);
@@ -807,12 +808,17 @@
     renderRecommendations([], []);
     showError("");
     $("chat-area").classList.add("hidden");
-    $("setup-panel").classList.remove("hidden");
+    $("setup-panel").classList.add("hidden");
+    $("auth-panel").classList.remove("hidden");
     $("setup-error").textContent = "";
+    $("auth-error").textContent = "";
+    $("issued-token").textContent = "";
+    $("issued-token-box").classList.add("hidden");
+    setAuthMode("signup");
   }
 
-  function setupAllergenBoxes() {
-    const box = $("allergen-boxes");
+  function setupAllergenBoxes(boxId) {
+    const box = $(boxId);
     ALLERGENS.forEach((allergen) => {
       const label = el("label");
       const input = document.createElement("input");
@@ -823,6 +829,65 @@
       label.appendChild(document.createTextNode(allergen));
       box.appendChild(label);
     });
+  }
+
+  let authMode = "signup";
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const signup = mode === "signup";
+    $("signup-profile-fields").classList.toggle("hidden", !signup);
+    $("auth-submit").textContent = signup ? "Create account" : "Log in";
+    $("auth-password").autocomplete = signup ? "new-password" : "current-password";
+    $("auth-password").minLength = signup ? 8 : 1;
+    $("mode-signup").className = signup ? "button primary" : "button ghost";
+    $("mode-login").className = signup ? "button ghost" : "button primary";
+    $("auth-error").textContent = "";
+  }
+
+  function showIssuedToken(token) {
+    $("issued-token").textContent = token;
+    $("issued-token-box").classList.remove("hidden");
+  }
+
+  async function handleAuthSubmit(event) {
+    event.preventDefault();
+    $("auth-error").textContent = "";
+    const email = $("auth-email").value.trim();
+    const password = $("auth-password").value;
+    const body = { email: email, password: password };
+    let path = "/api/auth/login";
+    if (authMode === "signup") {
+      const allergens = Array.from(
+        document.querySelectorAll('#auth-allergen-boxes input:checked')
+      ).map((i) => i.value);
+      const budgetValue = $("auth-budget").value.trim();
+      body.diet = $("auth-diet").value;
+      body.city = $("auth-city").value;
+      body.allergens = allergens;
+      if (budgetValue) {
+        const budget = parseInt(budgetValue, 10);
+        if (!Number.isFinite(budget) || budget <= 0) {
+          $("auth-error").textContent = "Budget must be a positive whole number.";
+          return;
+        }
+        body.budget = budget;
+      }
+      path = "/api/auth/signup";
+    }
+    $("auth-submit").disabled = true;
+    try {
+      const result = await api(path, { method: "POST", body: body });
+      await initWithToken(result.token);
+      showIssuedToken(result.token);
+      showChatView();
+      setStatus("idle", "Ready");
+      $("chat-input").focus();
+    } catch (error) {
+      $("auth-error").textContent = error.message || "Could not complete authentication.";
+    } finally {
+      $("auth-submit").disabled = false;
+    }
   }
 
   async function handleSetupSubmit(event) {
@@ -865,8 +930,34 @@
   }
 
   async function init() {
-    setupAllergenBoxes();
+    setupAllergenBoxes("allergen-boxes");
+    setupAllergenBoxes("auth-allergen-boxes");
+    setAuthMode("signup");
     $("setup-form").addEventListener("submit", handleSetupSubmit);
+    $("auth-form").addEventListener("submit", handleAuthSubmit);
+    $("mode-signup").addEventListener("click", () => setAuthMode("signup"));
+    $("mode-login").addEventListener("click", () => setAuthMode("login"));
+    $("show-eval").addEventListener("click", () => {
+      $("auth-panel").classList.add("hidden");
+      $("setup-panel").classList.remove("hidden");
+      $("setup-error").textContent = "";
+    });
+    $("show-auth").addEventListener("click", () => {
+      $("setup-panel").classList.add("hidden");
+      $("auth-panel").classList.remove("hidden");
+      $("auth-error").textContent = "";
+    });
+    $("copy-token-button").addEventListener("click", async () => {
+      const token = $("issued-token").textContent;
+      if (!token) return;
+      try {
+        await navigator.clipboard.writeText(token);
+        $("copy-token-button").textContent = "Copied";
+        setTimeout(() => { $("copy-token-button").textContent = "Copy token"; }, 1500);
+      } catch (_error) {
+        $("copy-token-button").textContent = "Select and copy";
+      }
+    });
     $("chat-form").addEventListener("submit", (event) => {
       event.preventDefault();
       const input = $("chat-input");
@@ -891,6 +982,7 @@
       state.sessionId = savedSession || null;
       try {
         await initWithToken(savedToken);
+        showIssuedToken(savedToken);
         showChatView();
         setStatus("idle", "Ready");
       } catch (_error) {

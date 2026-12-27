@@ -11,6 +11,7 @@ from twiggy_genie.db.schema import (
     OrderLifecycleEventORM,
     OrderORM,
     RestaurantORM,
+    UserCredentialORM,
     UserORM,
     UserProfileORM,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "OrderLifecycleEventORM",
     "OrderORM",
     "RestaurantORM",
+    "UserCredentialORM",
     "UserORM",
     "UserProfileORM",
 ]

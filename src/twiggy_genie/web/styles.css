@@ -64,6 +64,32 @@ body {
 .setup-form legend { font-weight: 600; font-size: 12px; padding: 0 4px; }
 .setup-form .token-label { grid-column: 1 / -1; }
 .setup-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mode-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.setup-form-grid { grid-column: 1 / -1; display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.setup-form-grid .full-row { grid-column: 1 / -1; }
+.setup-form-grid label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 12px; }
+.setup-form-grid fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.setup-form-grid legend { font-weight: 600; font-size: 12px; padding: 0 4px; }
+.token-box {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f6faf7;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.token-box code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+.token-box .button { align-self: flex-start; }
 .checkbox-grid { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .checkbox-grid label { flex-direction: row; align-items: center; gap: 5px; font-weight: 500; }
 input, select, textarea {
@@ -237,6 +263,6 @@ input:focus, select:focus { outline: 2px solid #9fd2b9; border-color: var(--acce
 @media (max-width: 620px) {
   .topbar { padding: 14px; align-items: flex-start; }
   .layout { padding: 12px; }
-  .setup-form { grid-template-columns: 1fr; }
+  .setup-form, .setup-form-grid { grid-template-columns: 1fr; }
   .messages { max-height: 42vh; }
 }

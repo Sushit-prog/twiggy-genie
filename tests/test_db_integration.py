@@ -1235,6 +1235,8 @@ async def test_migration_downgrade_upgrade_cycle(configured_test_url: str) -> No
                     "advance_order_lifecycle",
                     "cancel_order_before_preparing",
                     "redeem_confirmation_with_policy",
+                    "register_user",
+                    "get_user_auth_by_email",
                 }
                 assert await connection.scalar(
                     text(
