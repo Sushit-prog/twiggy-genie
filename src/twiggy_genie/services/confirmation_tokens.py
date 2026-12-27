@@ -99,6 +99,16 @@ def parse_token(raw_token: str, provider: ConfirmationKeyProvider) -> ParsedToke
     )
 
 
+def parse_confirmation_identifier(
+    confirmation_id: str,
+    provider: ConfirmationKeyProvider | None = None,
+    confirmation_token: str | None = None,
+) -> ParsedToken:
+    if confirmation_token is not None and confirmation_token != confirmation_id:
+        raise ConfirmationInvalidError("P2: invalid confirmation token")
+    return parse_token(confirmation_id, get_key_provider(provider))
+
+
 def issue_token(
     confirmation_id: uuid.UUID,
     provider: ConfirmationKeyProvider | None = None,

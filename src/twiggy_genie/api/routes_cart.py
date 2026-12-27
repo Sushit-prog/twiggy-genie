@@ -217,7 +217,7 @@ async def confirm_order(
     preview = await cart_service.preview_cart(session, profile.user_id, cart_id)
     issued = await cart_service.issue_confirmation_checked(session, profile, cart_id)
     return ConfirmOrderResponse(
-        confirmation_id=issued.confirmation_id,
+        confirmation_id=issued.raw_token,
         confirmation_token=issued.raw_token,
         expires_at=issued.expires_at,
         cart_version=preview.cart_version,

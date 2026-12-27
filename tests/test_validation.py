@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
+from tests.conftest import _AUTH_SECRET, _PEPPERS
 
-from twiggy_genie.config import DATASET_FILES
+from twiggy_genie.agent.config import AgentConfig
+from twiggy_genie.api.app import create_app
+from twiggy_genie.config import (
+    DATASET_FILES,
+    ConfigurationError,
+    validate_startup_config,
+)
 from twiggy_genie.data.loader import DatasetBundle, load_dataset
 from twiggy_genie.data.validation import DatasetValidationError, run_validation, validate_dataset
 
@@ -111,3 +120,41 @@ def test_validation_does_not_modify_source_files(dataset_root: Path) -> None:
         for name in DATASET_FILES
     }
     assert before == after
+
+
+def test_startup_config_validation_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    monkeypatch.setenv("APP_DATABASE_URL", "postgresql+asyncpg://app:p@localhost:5432/db")
+    monkeypatch.setenv("TWIGGY_AUTH_SECRET", _AUTH_SECRET)
+    monkeypatch.setenv("TWIGGY_CONFIRMATION_PEPPERS", '"{"k1": "bad"}"')
+    monkeypatch.setenv("TWIGGY_ACTIVE_CONFIRMATION_KEY_ID", "k1")
+
+    with pytest.raises(ConfigurationError, match="TWIGGY_CONFIRMATION_PEPPERS"):
+        validate_startup_config()
+
+    monkeypatch.setenv("TWIGGY_CONFIRMATION_PEPPERS", json.dumps(_PEPPERS))
+    validate_startup_config()
+
+    monkeypatch.delenv("APP_DATABASE_URL")
+    with pytest.raises(ConfigurationError, match="APP_DATABASE_URL"):
+        validate_startup_config()
+    validate_startup_config(require_database_urls=False)
+
+
+def test_agent_urls_default_to_current_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TWIGGY_MCP_URL", raising=False)
+    monkeypatch.delenv("TWIGGY_API_BASE_URL", raising=False)
+    monkeypatch.setenv("PORT", "10000")
+    config = AgentConfig.from_env()
+    assert config.mcp_url == "http://127.0.0.1:10000/mcp"
+    assert config.api_base_url == "http://127.0.0.1:10000"
+
+
+async def test_health_endpoint() -> None:
+    application = create_app(session_factory=None)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://testserver"
+    ) as client:
+        response = await client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}

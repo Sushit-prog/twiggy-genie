@@ -216,10 +216,11 @@ async def test_confirmation_redemption_is_user_bound_and_secret_free(
     assert confirm.status_code == 200
     body = confirm.json()
     raw_token = body["confirmation_token"]
+    assert body["confirmation_id"] == raw_token
 
     wrong_user = await client.post(
         "/api/orders",
-        json={"confirmation_id": body["confirmation_id"], "confirmation_token": raw_token},
+        json={"confirmation_id": body["confirmation_id"]},
         headers=_headers(second),
     )
     assert wrong_user.status_code == 422
@@ -228,12 +229,21 @@ async def test_confirmation_redemption_is_user_bound_and_secret_free(
 
     wrong_confirmation = await client.post(
         "/api/orders",
-        json={"confirmation_id": str(uuid.uuid4()), "confirmation_token": raw_token},
+        json={"confirmation_id": str(uuid.uuid4())},
         headers=_headers(first),
     )
     assert wrong_confirmation.status_code == 422
     assert wrong_confirmation.json()["code"] == "confirmation_invalid"
     _assert_no_leaks(wrong_confirmation.text)
+
+    mismatched = await client.post(
+        "/api/orders",
+        json={"confirmation_id": raw_token, "confirmation_token": str(uuid.uuid4())},
+        headers=_headers(first),
+    )
+    assert mismatched.status_code == 422
+    assert mismatched.json()["code"] == "confirmation_invalid"
+    _assert_no_leaks(mismatched.text)
 
 
 async def test_runtime_role_cannot_bypass_functions_or_committee_writes(app_session: Any) -> None:

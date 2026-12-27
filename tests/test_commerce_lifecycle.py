@@ -33,10 +33,7 @@ async def _place_order(
     assert confirmed.status_code == 200
     placed = await client.post(
         "/api/orders",
-        json={
-            "confirmation_id": confirmed.json()["confirmation_id"],
-            "confirmation_token": confirmed.json()["confirmation_token"],
-        },
+        json={"confirmation_id": confirmed.json()["confirmation_id"]},
         headers=headers,
     )
     assert placed.status_code == 201, placed.text

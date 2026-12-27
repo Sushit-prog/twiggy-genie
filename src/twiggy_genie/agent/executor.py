@@ -320,21 +320,16 @@ class AgentContext:
         self,
         restaurants: list[dict[str, Any]] | None = None,
         dishes: list[dict[str, Any]] | None = None,
-        *,
-        replace: bool = False,
     ) -> None:
         if restaurants is not None:
             self.state.recommendations["restaurants"] = [
                 _public_restaurant(item) for item in restaurants[:8]
             ]
         if dishes is not None:
-            if replace:
-                source = dishes
-            else:
-                source = [*dishes, *(self.state.recommendations.get("dishes") or [])]
+            existing = self.state.recommendations.get("dishes") or []
             merged: list[dict[str, Any]] = []
             seen: set[str] = set()
-            for dish in source:
+            for dish in [*dishes, *existing]:
                 dish_id = str(dish.get("id"))
                 if dish_id in seen:
                     continue
@@ -672,10 +667,27 @@ class AgentService:
         stored = UserIntent.model_validate(pending.get("intent") or {})
         text = message.strip().lower()
         kind = pending.get("kind")
+        keep_markers = ("keep", "retain", "stay veg", "vegetarian", "veg only", "no change")
+        change_markers = ("change", "switch", "allow", "non-veg", "nonveg", "non veg", "override")
+        cart_commands = {
+            "track",
+            "cancel_order",
+            "preview",
+            "clear_cart",
+            "edit_quantity",
+            "remove_item",
+            "swap_item",
+        }
+        if intent.action in cart_commands and not (
+            kind == "diet_conflict"
+            and (
+                any(m in text for m in keep_markers + change_markers)
+                or text in {"yes", "no", "nope"}
+            )
+        ):
+            return None
 
         if kind == "diet_conflict":
-            keep_markers = ("keep", "retain", "stay veg", "vegetarian", "veg only", "no change")
-            change_markers = ("change", "switch", "allow", "non-veg", "nonveg", "non veg", "override")
             if any(marker in text for marker in keep_markers) or text in {"no", "nope"}:
                 ctx.state.clear_pending_clarification()
                 resolved = stored.model_copy(
@@ -684,7 +696,13 @@ class AgentService:
                 return await self._handle_order(
                     ctx, resolved, pending.get("original_message") or message
                 )
-            if any(marker in text for marker in change_markers) or text in {"yes", "yep", "yeah", "ok", "okay"}:
+            if any(marker in text for marker in change_markers) or text in {
+                "yes",
+                "yep",
+                "yeah",
+                "ok",
+                "okay",
+            }:
                 ctx.state.clear_pending_clarification()
                 resolved = stored.model_copy(
                     update={"requested_diet": None, "action": "order", "ambiguous": False}
@@ -726,15 +744,43 @@ class AgentService:
         if awaiting == "dish" and not (updated.cuisine or updated.restaurant) and updated.query:
             has_food_identity = True
         if not has_food_identity and (updated == stored or awaiting in {"dish", "cuisine"}):
-            if awaiting == "cuisine" and text and len(text.split()) <= 3 and not any(
-                word in text
-                for word in ("spicy", "mild", "under", "budget", "no ", "without", "veg", "nonveg")
+            if (
+                awaiting == "cuisine"
+                and text
+                and len(text.split()) <= 3
+                and not any(
+                    word in text
+                    for word in (
+                        "spicy",
+                        "mild",
+                        "under",
+                        "budget",
+                        "no ",
+                        "without",
+                        "veg",
+                        "nonveg",
+                    )
+                )
             ):
                 updated = updated.model_copy(update={"cuisine": message.strip()})
                 has_food_identity = True
-            elif awaiting == "dish" and text and len(text.split()) <= 4 and not any(
-                word in text
-                for word in ("spicy", "mild", "under", "budget", "no ", "without", "veg", "nonveg")
+            elif (
+                awaiting == "dish"
+                and text
+                and len(text.split()) <= 4
+                and not any(
+                    word in text
+                    for word in (
+                        "spicy",
+                        "mild",
+                        "under",
+                        "budget",
+                        "no ",
+                        "without",
+                        "veg",
+                        "nonveg",
+                    )
+                )
             ):
                 updated = updated.model_copy(
                     update={"query": message.strip(), "dish": message.strip()}
@@ -747,7 +793,8 @@ class AgentService:
             question = self._clarification_question(pending, ctx)
             noted = self._constraint_summary(updated)
             if noted and awaiting in {"dish", "cuisine"}:
-                return f"Noted. {noted} I still need a specific {'dish name' if awaiting == 'dish' else 'cuisine'}. " + question
+                missing = "dish name" if awaiting == "dish" else "cuisine"
+                return f"Noted. {noted} I still need a specific {missing}. " + question
             return question
 
         ctx.state.clear_pending_clarification()
@@ -758,17 +805,8 @@ class AgentService:
 
     async def _dispatch(self, ctx: AgentContext, intent_result: IntentResult, message: str) -> str:
         intent = intent_result.intent
-        command_actions = {
-            "track",
-            "cancel_order",
-            "preview",
-            "clear_cart",
-            "edit_quantity",
-            "remove_item",
-            "swap_item",
-        }
         has_pending_order = ctx.state.awaiting_approval or ctx.state.awaiting_high_value
-        if intent.action not in command_actions and not (has_pending_order and intent.action in {"approve", "decline"}):
+        if not (has_pending_order and intent.action in {"approve", "decline"}):
             resolved = await self._resolve_pending_clarification(ctx, intent_result, message)
             if resolved is not None:
                 return resolved
@@ -910,15 +948,8 @@ class AgentService:
                 break
         if all_dish_cards:
             await ctx.emit_recommendations(dishes=all_dish_cards)
-        if (
-            chosen_dish is None
-            and intent.query
-            and not alternative_only
-            and all_dish_cards
-        ):
-            partial = self._select_partial_dish(
-                all_dish_cards, intent, quantity, ctx.profile
-            )
+        if chosen_dish is None and intent.query and not alternative_only and all_dish_cards:
+            partial = self._select_partial_dish(all_dish_cards, intent, quantity, ctx.profile)
             if partial is not None:
                 chosen_dish = partial
                 chosen_restaurant = next(
@@ -944,13 +975,9 @@ class AgentService:
                     reason_parts.append("contains/risks " + ", ".join(sorted(conflicts)))
                 if diet_conflict:
                     reason_parts.append(f"conflicts with your {ctx.profile.diet.value} diet")
-                place = (
-                    chosen_restaurant.get("name") if chosen_restaurant else "the menu"
-                )
+                place = chosen_restaurant.get("name") if chosen_restaurant else "the menu"
                 return (
-                    "I cannot add that request because it "
-                    + " and ".join(reason_parts)
-                    + ". "
+                    "I cannot add that request because it " + " and ".join(reason_parts) + ". "
                     f"A safe alternative from {place} is {fallback_dish.get('name')} "
                     f"at {_format_money(fallback_dish.get('price'))}. "
                     "Nothing was added. Tell me if you want that alternative."
@@ -1296,8 +1323,7 @@ class AgentService:
             else " ETA is unavailable without delivery coordinates."
         )
         lines = [
-            f"{item.get('name')} x {item.get('quantity')} — "
-            f"{_format_money(item.get('line_total'))}"
+            f"{item.get('name')} x {item.get('quantity')} — {_format_money(item.get('line_total'))}"
             for item in items
         ]
         total = _format_money(preview.get("total_amount"))
@@ -1760,11 +1786,7 @@ class AgentService:
                 code="no_pending_approval",
             )
         confirmation = ctx.state.pending_confirmation
-        if (
-            not confirmation
-            or not confirmation.get("confirmation_id")
-            or not confirmation.get("confirmation_token")
-        ):
+        if not confirmation or not confirmation.get("confirmation_id"):
             ctx.state.clear_preview()
             return await ctx.fail(
                 "The backend confirmation is missing. Please request a fresh preview.",
@@ -1772,10 +1794,7 @@ class AgentService:
             )
         outcome = await ctx.call_mcp(
             "place_order",
-            {
-                "confirmation_id": str(confirmation.get("confirmation_id")),
-                "confirmation_token": str(confirmation.get("confirmation_token")),
-            },
+            {"confirmation_id": str(confirmation.get("confirmation_id"))},
         )
         if not outcome.ok:
             error = _error_payload(outcome)

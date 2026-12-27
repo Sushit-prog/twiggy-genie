@@ -27,8 +27,7 @@ from twiggy_genie.commerce.order_service import (
     redeem_confirmation_with_policy,
 )
 from twiggy_genie.commerce.profile import EvalProfile
-from twiggy_genie.services.confirmation_tokens import get_key_provider, parse_token
-from twiggy_genie.services.errors import ConfirmationInvalidError
+from twiggy_genie.services.confirmation_tokens import parse_confirmation_identifier
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
@@ -63,9 +62,9 @@ async def place_order(
     session: AsyncSession = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> PlaceOrderResponse:
-    parsed = parse_token(payload.confirmation_token, get_key_provider())
-    if parsed.confirmation_id != payload.confirmation_id:
-        raise ConfirmationInvalidError("P2: invalid confirmation token")
+    parsed = parse_confirmation_identifier(
+        payload.confirmation_id, confirmation_token=payload.confirmation_token
+    )
     order_id = await redeem_confirmation_with_policy(session, parsed, user_id)
     return PlaceOrderResponse(order_id=order_id)
 

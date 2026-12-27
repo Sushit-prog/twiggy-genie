@@ -139,7 +139,7 @@ or internal HTTP loopback). Raw bearer tokens and secrets are never logged.
 | `add_to_cart` | `profile.load_profile`, `cart_view.get_cart_id_for_user`, `cart_service.create_or_get_cart`, `cart_service.add_item_checked`, `cart_view.get_cart_view`, `catalog_service.get_restaurant` |
 | `view_cart` | `cart_view.get_cart_id_for_user`, `cart_view.get_cart_view`, `catalog_service.get_restaurant` |
 | `preview_order` | `cart_service.preview_cart`, `cart_service.issue_confirmation_checked`, `cart_view.get_cart_view`, `catalog_service.get_restaurant` |
-| `place_order` | `services.confirmation_tokens.parse_token`, `order_service.redeem_confirmation_with_policy`, `order_service.get_order` |
+| `place_order` | `services.confirmation_tokens.parse_confirmation_identifier`, `order_service.redeem_confirmation_with_policy`, `order_service.get_order` |
 | `track_order` | `order_service.get_order` (includes ownership and lifecycle events) |
 | `cancel_order` | `lifecycle_service.cancel_order_before_preparing` |
 
@@ -160,8 +160,8 @@ are returned as untrusted text.
 ### Confirmation flow
 
 1. `preview_order` loads the authenticated user's cart, checks cart policy through
-   `cart_service.issue_confirmation_checked`, and returns the backend-generated
-   `confirmation_id` plus the raw `confirmation_token` (never the stored token hash) with
+   `cart_service.issue_confirmation_checked`, and returns the signed raw token as
+   `confirmation_id` (`confirmation_token` carries the same value; never the stored token hash) with
    `requires_explicit_user_approval: true` and a clear summary. Preview never places an
    order.
 2. The MCP server validates only the backend confirmation capability. The Genie agent

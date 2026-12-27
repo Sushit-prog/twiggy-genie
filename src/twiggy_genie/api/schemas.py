@@ -130,7 +130,7 @@ class ConfirmOrderRequest(StrictModel):
 
 
 class ConfirmOrderResponse(BaseModel):
-    confirmation_id: uuid.UUID
+    confirmation_id: str
     confirmation_token: str
     expires_at: datetime
     cart_version: int
@@ -139,8 +139,8 @@ class ConfirmOrderResponse(BaseModel):
 
 
 class PlaceOrderRequest(StrictModel):
-    confirmation_id: uuid.UUID
-    confirmation_token: str
+    confirmation_id: str = Field(min_length=1, max_length=256)
+    confirmation_token: str | None = Field(default=None, max_length=256)
 
 
 class PlaceOrderResponse(BaseModel):

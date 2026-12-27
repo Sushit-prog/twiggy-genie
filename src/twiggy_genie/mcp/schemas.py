@@ -138,8 +138,8 @@ class PreviewOrderOutput(StrictToolModel):
 
 
 class PlaceOrderInput(StrictToolModel):
-    confirmation_id: str = Field(min_length=1, max_length=64)
-    confirmation_token: str = Field(min_length=1, max_length=256)
+    confirmation_id: str = Field(min_length=1, max_length=256)
+    confirmation_token: str | None = Field(default=None, max_length=256)
 
 
 class OrderItemOut(StrictToolModel):

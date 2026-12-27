@@ -513,6 +513,7 @@
     $("send-button").disabled = true;
     showError("");
     state.turnSawOrder = false;
+    renderRecommendations([], []);
     addUserMessage(message);
     const turn = createAssistantTurn();
     setStatus("thinking", "Thinking...");

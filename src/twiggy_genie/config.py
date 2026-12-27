@@ -91,6 +91,10 @@ SUPPORTED_POSTGRES_MAJOR_VERSION = 16
 _POSTGRES_URL_SCHEMES = ("postgresql+asyncpg", "postgresql", "postgres")
 
 
+class ConfigurationError(ValueError, RuntimeError):
+    """Invalid or missing runtime configuration; never a caller input error."""
+
+
 def data_dir(override: Path | str | None = None) -> Path:
     if override is not None:
         return Path(override)
@@ -104,7 +108,7 @@ def _normalize_postgres_url(env_var: str, value: str | None) -> str | None:
     url = value.strip()
     scheme = urlsplit(url).scheme
     if scheme not in _POSTGRES_URL_SCHEMES:
-        raise ValueError(
+        raise ConfigurationError(
             f"{env_var} must use a PostgreSQL URL (postgresql+asyncpg://...); got {scheme!r}"
         )
     if scheme != "postgresql+asyncpg":
@@ -116,7 +120,7 @@ def get_database_url(explicit: str | None = None) -> str:
     value = explicit if explicit is not None else os.environ.get("DATABASE_URL")
     url = _normalize_postgres_url("DATABASE_URL", value)
     if url is None:
-        raise RuntimeError(
+        raise ConfigurationError(
             "DATABASE_URL is not set; configure a PostgreSQL 16 async connection string."
         )
     return url
@@ -131,7 +135,7 @@ def get_app_database_url(explicit: str | None = None) -> str:
     value = explicit if explicit is not None else os.environ.get("APP_DATABASE_URL")
     url = _normalize_postgres_url("APP_DATABASE_URL", value)
     if url is None:
-        raise RuntimeError(
+        raise ConfigurationError(
             "APP_DATABASE_URL is not set; configure the twiggy_app PostgreSQL connection string."
         )
     return url
@@ -149,7 +153,7 @@ AUTH_TOKEN_TTL_DEFAULT_SECONDS = 24 * 60 * 60
 def get_auth_secret(explicit: str | None = None) -> str:
     value = explicit if explicit is not None else os.environ.get("TWIGGY_AUTH_SECRET")
     if not value or len(value) < AUTH_SECRET_MIN_LENGTH:
-        raise RuntimeError(
+        raise ConfigurationError(
             "TWIGGY_AUTH_SECRET is not set or too short; "
             f"configure at least {AUTH_SECRET_MIN_LENGTH} secret characters."
         )
@@ -158,9 +162,12 @@ def get_auth_secret(explicit: str | None = None) -> str:
 
 def get_auth_token_ttl_seconds(explicit: int | str | None = None) -> int:
     value = explicit if explicit is not None else os.environ.get("TWIGGY_AUTH_TOKEN_TTL_SECONDS")
-    ttl = AUTH_TOKEN_TTL_DEFAULT_SECONDS if value is None or value == "" else int(value)
+    try:
+        ttl = AUTH_TOKEN_TTL_DEFAULT_SECONDS if value is None or value == "" else int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigurationError("TWIGGY_AUTH_TOKEN_TTL_SECONDS must be an integer") from exc
     if ttl < 1:
-        raise ValueError("auth token TTL must be positive")
+        raise ConfigurationError("auth token TTL must be positive")
     return ttl
 
 
@@ -172,24 +179,24 @@ CONFIRMATION_PEPPER_MIN_LENGTH = 32
 def get_confirmation_peppers(explicit: str | None = None) -> dict[str, str]:
     value = explicit if explicit is not None else os.environ.get("TWIGGY_CONFIRMATION_PEPPERS")
     if not value or not value.strip():
-        raise RuntimeError(
+        raise ConfigurationError(
             "TWIGGY_CONFIRMATION_PEPPERS is not set; "
             "configure HMAC pepper keys outside the database."
         )
     try:
         parsed = json.loads(value)
     except json.JSONDecodeError as exc:
-        raise ValueError("TWIGGY_CONFIRMATION_PEPPERS must contain a JSON object") from exc
+        raise ConfigurationError("TWIGGY_CONFIRMATION_PEPPERS must contain a JSON object") from exc
     if not isinstance(parsed, dict) or not parsed:
-        raise ValueError("TWIGGY_CONFIRMATION_PEPPERS must be a non-empty JSON object")
+        raise ConfigurationError("TWIGGY_CONFIRMATION_PEPPERS must be a non-empty JSON object")
     peppers: dict[str, str] = {}
     for key_id, pepper in parsed.items():
         if not isinstance(key_id, str) or not isinstance(pepper, str):
-            raise ValueError("TWIGGY_CONFIRMATION_PEPPERS keys and values must be strings")
+            raise ConfigurationError("TWIGGY_CONFIRMATION_PEPPERS keys and values must be strings")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key_id):
-            raise ValueError(f"invalid confirmation key id: {key_id!r}")
+            raise ConfigurationError(f"invalid confirmation key id: {key_id!r}")
         if len(pepper) < CONFIRMATION_PEPPER_MIN_LENGTH:
-            raise ValueError(f"confirmation pepper for key {key_id!r} is too short")
+            raise ConfigurationError(f"confirmation pepper for key {key_id!r} is too short")
         peppers[key_id] = pepper
     return peppers
 
@@ -203,20 +210,45 @@ def get_active_confirmation_key_id(
     if not key_id:
         if len(peppers) == 1:
             return next(iter(peppers))
-        raise RuntimeError(
+        raise ConfigurationError(
             "TWIGGY_ACTIVE_CONFIRMATION_KEY_ID is required when multiple peppers are configured."
         )
     if key_id not in peppers:
-        raise ValueError(f"active confirmation key id {key_id!r} is not configured")
+        raise ConfigurationError(f"active confirmation key id {key_id!r} is not configured")
     return key_id
 
 
 def get_confirmation_ttl_seconds(explicit: int | str | None = None) -> int:
     value = explicit if explicit is not None else os.environ.get("TWIGGY_CONFIRMATION_TTL_SECONDS")
-    ttl = CONFIRMATION_TTL_DEFAULT_SECONDS if value is None or value == "" else int(value)
+    try:
+        ttl = CONFIRMATION_TTL_DEFAULT_SECONDS if value is None or value == "" else int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigurationError("TWIGGY_CONFIRMATION_TTL_SECONDS must be an integer") from exc
     if ttl < 1 or ttl > CONFIRMATION_TTL_MAX_SECONDS:
-        raise ValueError(
+        raise ConfigurationError(
             "confirmation TTL must be between 1 and "
             f"{CONFIRMATION_TTL_MAX_SECONDS} seconds"
         )
     return ttl
+
+
+def validate_startup_config(*, require_database_urls: bool = True) -> None:
+    if require_database_urls:
+        get_database_url()
+        get_app_database_url()
+    get_auth_secret()
+    get_auth_token_ttl_seconds()
+    peppers = get_confirmation_peppers()
+    get_active_confirmation_key_id(peppers)
+    get_confirmation_ttl_seconds()
+    provider = (os.environ.get("TWIGGY_LLM_PROVIDER") or "deterministic").strip().lower()
+    if provider in {"google", "gemini"} and not (
+        os.environ.get("TWIGGY_LLM_API_KEY")
+        or os.environ.get("GOOGLE_API_KEY")
+        or os.environ.get("GEMINI_API_KEY")
+    ):
+        raise ConfigurationError("TWIGGY_LLM_PROVIDER=google requires an LLM API key")
+    if provider == "openai" and not (
+        os.environ.get("TWIGGY_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    ):
+        raise ConfigurationError("TWIGGY_LLM_PROVIDER=openai requires an LLM API key")

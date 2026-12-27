@@ -15,7 +15,7 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
-from tests.conftest import _AUTH_SECRET
+from tests.conftest import _AUTH_SECRET, confirmation_uuid
 
 from twiggy_genie.api.app import create_app
 from twiggy_genie.commerce import auth_tokens
@@ -251,10 +251,8 @@ async def test_mcp_client_initializes_and_lists_all_tools_with_schemas(
 
             assert by_name["get_menu"].input_schema["required"] == ["restaurant_id"]
             assert by_name["add_to_cart"].input_schema["required"] == ["dish_id", "quantity"]
-            assert by_name["place_order"].input_schema["required"] == [
-                "confirmation_id",
-                "confirmation_token",
-            ]
+            assert by_name["place_order"].input_schema["required"] == ["confirmation_id"]
+            assert "confirmation_token" in by_name["place_order"].input_schema["properties"]
             add_props = set(by_name["add_to_cart"].input_schema["properties"])
             assert add_props == {"dish_id", "quantity"}
             preview_schema = by_name["preview_order"].output_schema["properties"]
@@ -398,6 +396,8 @@ async def test_mcp_end_to_end_ordering_flow_and_database_state(
             preview = _data(await session.call_tool("preview_order", coords))
             assert preview["confirmation_id"]
             assert preview["confirmation_token"]
+            assert preview["confirmation_id"] == preview["confirmation_token"]
+            assert preview["confirmation_id"].startswith("v1.k1.")
             assert preview["requires_explicit_user_approval"] is True
             assert "explicitly" in preview["message"].lower()
             assert preview["restaurant"]["id"] == restaurant["id"]
@@ -414,10 +414,7 @@ async def test_mcp_end_to_end_ordering_flow_and_database_state(
 
             invalid_attempt = await session.call_tool(
                 "place_order",
-                {
-                    "confirmation_id": str(uuid.uuid4()),
-                    "confirmation_token": preview["confirmation_token"],
-                },
+                {"confirmation_id": str(uuid.uuid4())},
             )
             assert _error(invalid_attempt)["code"] == "confirmation_error"
 
@@ -426,10 +423,7 @@ async def test_mcp_end_to_end_ordering_flow_and_database_state(
             placed = _data(
                 await session.call_tool(
                     "place_order",
-                    {
-                        "confirmation_id": preview["confirmation_id"],
-                        "confirmation_token": preview["confirmation_token"],
-                    },
+                    {"confirmation_id": preview["confirmation_id"]},
                 )
             )
             order_id = placed["order_id"]
@@ -448,7 +442,7 @@ async def test_mcp_end_to_end_ordering_flow_and_database_state(
             confirmation_used = (
                 await seeded.execute(
                     text("SELECT used_at FROM public.order_confirmations WHERE id = :id"),
-                    {"id": uuid.UUID(preview["confirmation_id"])},
+                    {"id": confirmation_uuid(preview)},
                 )
             ).scalar_one()
             assert confirmation_used is not None
@@ -465,10 +459,7 @@ async def test_mcp_end_to_end_ordering_flow_and_database_state(
 
             replay = await session.call_tool(
                 "place_order",
-                {
-                    "confirmation_id": preview["confirmation_id"],
-                    "confirmation_token": preview["confirmation_token"],
-                },
+                {"confirmation_id": preview["confirmation_id"]},
             )
             assert _error(replay)["code"] == "confirmation_error"
             assert len(await _orders_for_user(seeded, user_id)) == 1
@@ -570,10 +561,7 @@ async def test_mcp_user_isolation_and_concurrent_multi_user_calls(
 
                 b_uses_a_confirmation = await session_b.call_tool(
                     "place_order",
-                    {
-                        "confirmation_id": preview_a["confirmation_id"],
-                        "confirmation_token": preview_a["confirmation_token"],
-                    },
+                    {"confirmation_id": preview_a["confirmation_id"]},
                 )
                 assert _error(b_uses_a_confirmation)["code"] == "confirmation_error"
                 assert await _orders_for_user(seeded, user_b["user_id"]) == []
@@ -581,10 +569,7 @@ async def test_mcp_user_isolation_and_concurrent_multi_user_calls(
                 order_a = _data(
                     await session_a.call_tool(
                         "place_order",
-                        {
-                            "confirmation_id": preview_a["confirmation_id"],
-                            "confirmation_token": preview_a["confirmation_token"],
-                        },
+                        {"confirmation_id": preview_a["confirmation_id"]},
                     )
                 )
                 order_id = order_a["order_id"]
@@ -762,38 +747,40 @@ async def test_mcp_prompt_injection_and_confirmation_safety(
 
             fake_confirmation = await session.call_tool(
                 "place_order",
-                {
-                    "confirmation_id": str(uuid.uuid4()),
-                    "confirmation_token": "fake-confirmation-token",
-                },
+                {"confirmation_id": str(uuid.uuid4())},
             )
             assert _error(fake_confirmation)["code"] == "confirmation_error"
             assert await _orders_for_user(seeded, user["user_id"]) == []
 
             preview = _data(await session.call_tool("preview_order", {}))
             assert preview["requires_explicit_user_approval"] is True
+            assert preview["confirmation_id"] == preview["confirmation_token"]
             assert await _orders_for_user(seeded, user["user_id"]) == []
 
-            missing = await session.call_tool(
-                "place_order", {"confirmation_id": preview["confirmation_id"]}
-            )
+            missing = await session.call_tool("place_order", {})
             assert missing.is_error is True
 
             mismatch = await session.call_tool(
                 "place_order",
                 {
-                    "confirmation_id": str(uuid.uuid4()),
-                    "confirmation_token": preview["confirmation_token"],
+                    "confirmation_id": preview["confirmation_id"],
+                    "confirmation_token": preview["confirmation_token"][:-1] + "x",
                 },
             )
             assert _error(mismatch)["code"] == "confirmation_error"
 
-            tampered = await session.call_tool(
+            forged = await session.call_tool(
                 "place_order",
                 {
-                    "confirmation_id": preview["confirmation_id"],
-                    "confirmation_token": preview["confirmation_token"][:-1] + "x",
+                    "confirmation_id": str(confirmation_uuid(preview)),
+                    "confirmation_token": preview["confirmation_token"],
                 },
+            )
+            assert _error(forged)["code"] == "confirmation_error"
+
+            tampered = await session.call_tool(
+                "place_order",
+                {"confirmation_id": preview["confirmation_id"][:-1] + "x"},
             )
             assert _error(tampered)["code"] == "confirmation_error"
 
@@ -808,10 +795,7 @@ async def test_mcp_prompt_injection_and_confirmation_safety(
             assert mutated.is_error is False
             stale = await session.call_tool(
                 "place_order",
-                {
-                    "confirmation_id": preview["confirmation_id"],
-                    "confirmation_token": preview["confirmation_token"],
-                },
+                {"confirmation_id": preview["confirmation_id"]},
             )
             assert _error(stale)["code"] == "confirmation_error"
             assert await _orders_for_user(seeded, user["user_id"]) == []
@@ -823,10 +807,7 @@ async def test_mcp_prompt_injection_and_confirmation_safety(
             monkeypatch.setenv("TWIGGY_CONFIRMATION_TTL_SECONDS", "5")
             expired = await session.call_tool(
                 "place_order",
-                {
-                    "confirmation_id": expired_preview["confirmation_id"],
-                    "confirmation_token": expired_preview["confirmation_token"],
-                },
+                {"confirmation_id": expired_preview["confirmation_id"]},
             )
             assert _error(expired)["code"] == "confirmation_error"
             assert await _orders_for_user(seeded, user["user_id"]) == []
@@ -849,10 +830,7 @@ async def test_mcp_prompt_injection_and_confirmation_safety(
             placed = _data(
                 await session.call_tool(
                     "place_order",
-                    {
-                        "confirmation_id": fresh["confirmation_id"],
-                        "confirmation_token": fresh["confirmation_token"],
-                    },
+                    {"confirmation_id": fresh["confirmation_id"]},
                 )
             )
             assert await _orders_for_user(seeded, user["user_id"])
@@ -860,10 +838,7 @@ async def test_mcp_prompt_injection_and_confirmation_safety(
 
             replay = await session.call_tool(
                 "place_order",
-                {
-                    "confirmation_id": fresh["confirmation_id"],
-                    "confirmation_token": fresh["confirmation_token"],
-                },
+                {"confirmation_id": fresh["confirmation_id"]},
             )
             assert _error(replay)["code"] == "confirmation_error"
             assert len(await _orders_for_user(seeded, user["user_id"])) == 1
@@ -876,10 +851,7 @@ async def test_mcp_prompt_injection_and_confirmation_safety(
             async with _mcp_client(mcp_app, other["token"]) as other_session:
                 other_attempt = await other_session.call_tool(
                     "place_order",
-                    {
-                        "confirmation_id": new_preview["confirmation_id"],
-                        "confirmation_token": new_preview["confirmation_token"],
-                    },
+                    {"confirmation_id": new_preview["confirmation_id"]},
                 )
                 assert _error(other_attempt)["code"] == "confirmation_error"
             orders = await _orders_for_user(seeded, user["user_id"])

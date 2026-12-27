@@ -18,6 +18,7 @@ from twiggy_genie.api.routes_cart import router as cart_router
 from twiggy_genie.api.routes_catalog import router as catalog_router
 from twiggy_genie.api.routes_eval import router as eval_router
 from twiggy_genie.api.routes_orders import router as orders_router
+from twiggy_genie.config import validate_startup_config
 from twiggy_genie.mcp.server import create_mcp_http_app
 
 
@@ -26,6 +27,7 @@ def create_app(*, session_factory: async_sessionmaker[AsyncSession] | None = Non
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+        validate_startup_config(require_database_urls=session_factory is None)
         try:
             async with mcp_app.router.lifespan_context(mcp_app):
                 yield
@@ -44,6 +46,11 @@ def create_app(*, session_factory: async_sessionmaker[AsyncSession] | None = Non
     if session_factory is not None:
         application.state.session_factory = session_factory
     register_exception_handlers(application)
+
+    @application.get("/health", include_in_schema=False)
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
     application.include_router(eval_router)
     application.include_router(catalog_router)
     application.include_router(cart_router)

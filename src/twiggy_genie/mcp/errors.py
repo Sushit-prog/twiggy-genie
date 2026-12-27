@@ -16,6 +16,7 @@ from twiggy_genie.commerce.errors import (
     PolicyViolationError,
     ProfileMissingError,
 )
+from twiggy_genie.config import ConfigurationError
 from twiggy_genie.mcp.context import MCPToolError
 from twiggy_genie.services.errors import (
     CartItemNotFoundError,
@@ -156,6 +157,9 @@ def to_mcp_error(exc: Exception) -> MCPToolError:
         if isinstance(exc, HTTPException) and isinstance(exc.detail, str):
             message = exc.detail
         return MCPToolError(code, message)
+
+    if isinstance(exc, ConfigurationError):
+        return MCPToolError("internal_error", "Internal server error")
 
     if isinstance(exc, ValueError):
         return MCPToolError("invalid_input", "Invalid input")

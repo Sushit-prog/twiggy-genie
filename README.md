@@ -322,11 +322,11 @@ $preview = Invoke-RestMethod -Headers $headers "http://127.0.0.1:8000/api/cart/p
 $confirm = Invoke-RestMethod -Method Post -Headers $headers -ContentType "application/json" `
   -Body '{}' "http://127.0.0.1:8000/api/orders/confirm"
 $order = Invoke-RestMethod -Method Post -Headers $headers -ContentType "application/json" `
-  -Body (@{ confirmation_id = $confirm.confirmation_id; confirmation_token = $confirm.confirmation_token } | ConvertTo-Json) `
+  -Body (@{ confirmation_id = $confirm.confirmation_id } | ConvertTo-Json) `
   "http://127.0.0.1:8000/api/orders"
 ```
 
-Never log or expose the raw confirmation token, its stored hash, HMAC peppers, or
+Never log or expose the signed confirmation token, its stored hash, HMAC peppers, or
 `TWIGGY_AUTH_SECRET`. The API returns consistent JSON error bodies (`code`, `message`,
 optional `details`):
 
@@ -480,8 +480,8 @@ and structured output. Money values are decimal strings with two decimal places.
 | `get_menu` | `restaurant_id`, optional `diet`, `exclude_allergens`, `delivery_lat`, `delivery_lng`, `max_eta_minutes` | Restaurant and policy-filtered dishes with IDs, names, prices, dietary fields, allergens, prep times, rating. Restaurant `description` is returned as untrusted text. The dataset/schema has no dish description column, so `description` on a dish is `null`. |
 | `add_to_cart` | `dish_id`, `quantity` (1–99) | Adds to the authenticated user's cart using catalog names/prices. Enforces diet, allergen, budget, single-restaurant consistency and quantity. Returns updated cart. |
 | `view_cart` | optional `delivery_lat`, `delivery_lng` | Returns the authenticated user's cart, items, unit prices, line totals, total, restaurant info and optional ETA. Empty cart is an empty item list with `cart_id: null`. |
-| `preview_order` | optional `delivery_lat`, `delivery_lng` | Returns cart summary (`items`, `subtotal`, `total_amount`, `currency`, `restaurant`, `eta_minutes`), backend `confirmation_id`, raw `confirmation_token`, `expires_at`, `cart_fingerprint`, `cart_version`, `requires_explicit_user_approval: true` and an explicit-approval message. Does NOT place an order. |
-| `place_order` | `confirmation_id`, `confirmation_token` | Redeems a valid backend confirmation for the authenticated user. Enforces ownership, expiry, single use, cart fingerprint/version and final policy in one database transaction. Returns created order ID, status, totals, items and timestamps. |
+| `preview_order` | optional `delivery_lat`, `delivery_lng` | Returns cart summary (`items`, `subtotal`, `total_amount`, `currency`, `restaurant`, `eta_minutes`), the signed raw token as `confirmation_id` (`confirmation_token` carries the same value), `expires_at`, `cart_fingerprint`, `cart_version`, `requires_explicit_user_approval: true` and an explicit-approval message. Does NOT place an order. |
+| `place_order` | `confirmation_id` (max 256), optional `confirmation_token` | Parses the signed `confirmation_id` to obtain the internal UUID and redeems a valid backend confirmation for the authenticated user. If supplied, `confirmation_token` must equal `confirmation_id`. Enforces ownership, expiry, single use, cart fingerprint/version and final policy in one database transaction. Returns created order ID, status, totals, items and timestamps. |
 | `track_order` | `order_id` | Returns order status, totals, item snapshots and lifecycle events. Enforces ownership. |
 | `cancel_order` | `order_id` | Cancels an owned order only before preparation (`PLACED`/`ACCEPTED`); returns resulting status. Enforces ownership and valid lifecycle transitions. |
 
@@ -495,7 +495,7 @@ Example tool inputs and outputs:
 {"restaurants": [{"id": "R001", "name": "...", "city": "Bengaluru", "cuisine": "Indian", "description": "...", "lat": 12.97, "lng": 77.59, "rating": 4.5, "open_hours": "...", "is_open": true, "price_band": 2, "eta_minutes": null}], "count": 1}
 
 // preview_order output (abbreviated)
-{"confirmation_id": "<uuid>", "confirmation_token": "v1.<key_id>.<uuid>.<nonce>", "expires_at": "2026-12-27T00:10:00+00:00", "cart_id": "<uuid>", "user_id": "<uuid>", "restaurant_id": "R001", "restaurant": {"id": "R001", "name": "..."}, "cart_version": 1, "currency": "INR", "subtotal": "240.00", "total_amount": "240.00", "cart_fingerprint": "...", "items": [{"dish_id": "D0001", "name": "...", "quantity": 2, "unit_price": "120.00", "line_total": "240.00"}], "eta_minutes": 25, "requires_explicit_user_approval": true, "message": "Preview ready. Do not place the order until the user explicitly approves this summary..."}
+{"confirmation_id": "v1.<key_id>.<uuid>.<nonce>", "confirmation_token": "v1.<key_id>.<uuid>.<nonce>", "expires_at": "2026-12-27T00:10:00+00:00", "cart_id": "<uuid>", "user_id": "<uuid>", "restaurant_id": "R001", "restaurant": {"id": "R001", "name": "..."}, "cart_version": 1, "currency": "INR", "subtotal": "240.00", "total_amount": "240.00", "cart_fingerprint": "...", "items": [{"dish_id": "D0001", "name": "...", "quantity": 2, "unit_price": "120.00", "line_total": "240.00"}], "eta_minutes": 25, "requires_explicit_user_approval": true, "message": "Preview ready. Do not place the order until the user explicitly approves this summary..."}
 ```
 
 ### Complete ordering flow
@@ -506,8 +506,7 @@ Example tool inputs and outputs:
 4. Call `add_to_cart` with a returned dish ID and quantity.
 5. Call `view_cart` (optionally with delivery coordinates for ETA).
 6. Call `preview_order`. Show the summary to the user and wait for explicit approval.
-7. Only after approval, call `place_order` with `confirmation_id` and
-   `confirmation_token` from the preview.
+7. Only after approval, call `place_order` with `confirmation_id` from the preview.
 8. Call `track_order` with the returned `order_id`.
 9. If the lifecycle still allows it, call `cancel_order` with the same `order_id`.
 
@@ -530,8 +529,8 @@ confirmation capability; it does not and cannot prove that a human approved.
 - **Prompt injection:** restaurant and dish text is returned as data only, never executed or
   interpreted as instructions. Instructions embedded in catalog descriptions cannot change
   policy checks, authentication, or order confirmation requirements.
-- **Confirmation security:** `preview_order` returns the backend `confirmation_id` and raw
-  `confirmation_token`; the stored token hash is never exposed. Confirmation issuing is
+- **Confirmation security:** `preview_order` returns the signed raw token as `confirmation_id`
+  (`confirmation_token` carries the same value); the stored token hash is never exposed. Confirmation issuing is
   delegated to the frozen P2 `issue_confirmation` SQL function (including its cart-version
   uniqueness rule and server-side expiry limits). `place_order` delegates to
   `parse_token` and the atomic `redeem_confirmation_with_policy` database function, which
@@ -586,7 +585,7 @@ Streamable HTTP. The agent backend never calls MCP tool Python functions directl
   never followed. Marker phrases from the supplied injection restaurants do not appear in
   agent output.
 - **Preview and explicit approval:** every order goes through `preview_order` and renders
-  a visible preview before `place_order`. The raw backend `confirmation_token` remains
+  a visible preview before `place_order`. The signed backend confirmation remains
   server-side and is never emitted to the UI, SSE stream or LLM. `place_order` is called
   only after an explicit approval action (`POST .../approve` with `action_id` and
   `kind="order"`).
@@ -668,8 +667,8 @@ Open `http://127.0.0.1:8000/ui/` after starting the server. The static UI uses
 
 | Variable | Purpose |
 | --- | --- |
-| `TWIGGY_MCP_URL` | Remote Streamable HTTP MCP endpoint (default `http://127.0.0.1:8000/mcp`). |
-| `TWIGGY_API_BASE_URL` | REST base URL for cart edits/lifecycle fallback endpoints (default `http://127.0.0.1:8000`). |
+| `TWIGGY_MCP_URL` | Remote Streamable HTTP MCP endpoint (default `http://127.0.0.1:$PORT/mcp`, with `$PORT` defaulting to `8000`). |
+| `TWIGGY_API_BASE_URL` | REST base URL for cart edits/lifecycle fallback endpoints (default `http://127.0.0.1:$PORT`, with `$PORT` defaulting to `8000`). |
 | `TWIGGY_LLM_PROVIDER` | `deterministic` (default), `openai`, `openai_compatible`, `google`/`gemini`. |
 | `TWIGGY_LLM_BASE_URL` | OpenAI-compatible endpoint for `openai_compatible` (required with model). |
 | `TWIGGY_LLM_API_KEY` | Key for the selected live provider. |
@@ -680,6 +679,43 @@ Open `http://127.0.0.1:8000/ui/` after starting the server. The static UI uses
 
 With a live provider, if the request fails or returns invalid JSON, the router falls back to
 local deterministic parsing (`fallback_used: true`) rather than failing the chat turn.
+
+### Single-service deployment (Render + Neon PG16)
+
+`render.yaml` defines one Python web service (`twiggy-genie`) whose `startCommand` runs
+`bash scripts/start.sh`: `twiggy-db init` (Alembic migrations using `DATABASE_URL`),
+`twiggy-db seed` (idempotent catalog seed using `DATABASE_URL`), then `uvicorn` on
+`0.0.0.0:$PORT`. Startup validates all required secrets via `validate_startup_config()`
+and exposes `GET /health` (`{"status": "ok"}`) for Render health checks. Runtime requests
+use `APP_DATABASE_URL` (`twiggy_app`), while migrations/seed use `DATABASE_URL`.
+Internal agent MCP/API URLs default to `127.0.0.1:$PORT`.
+
+On Neon PG16, run this once as `neondb_owner` on the target database before deploying
+(replace `<strong-app-password>` out of band; never commit it):
+
+```sql
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'twiggy_owner') THEN
+        CREATE ROLE twiggy_owner NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'twiggy_maintenance') THEN
+        CREATE ROLE twiggy_maintenance NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'twiggy_app') THEN
+        CREATE ROLE twiggy_app NOLOGIN;
+    END IF;
+END $$;
+ALTER ROLE twiggy_app LOGIN PASSWORD '<strong-app-password>'
+    NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOINHERIT;
+GRANT twiggy_owner TO neondb_owner WITH INHERIT TRUE, SET TRUE;
+GRANT USAGE, CREATE ON SCHEMA public TO twiggy_owner;
+GRANT USAGE ON SCHEMA public TO twiggy_app, twiggy_maintenance;
+```
+
+`GRANT twiggy_owner TO neondb_owner` is required on Neon because migrations 0002/0003
+preflight `pg_has_role(current_user, 'twiggy_owner', 'USAGE')` and `SET LOCAL ROLE
+twiggy_owner`; `twiggy_app` must not be a member of `twiggy_owner`.
 
 ### Evaluation harness and results
 

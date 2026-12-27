@@ -6,6 +6,18 @@ from dataclasses import dataclass
 DEFAULT_MCP_URL = "http://127.0.0.1:8000/mcp"
 DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HIGH_VALUE_THRESHOLD = 2000
+
+
+def _default_port() -> str:
+    return _env("PORT") or "8000"
+
+
+def default_mcp_url() -> str:
+    return _env("TWIGGY_MCP_URL") or f"http://127.0.0.1:{_default_port()}/mcp"
+
+
+def default_api_base_url() -> str:
+    return _env("TWIGGY_API_BASE_URL") or f"http://127.0.0.1:{_default_port()}"
 GOOGLE_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 
@@ -49,8 +61,8 @@ class AgentConfig:
             model = None
         timeout = _float_env("TWIGGY_LLM_TIMEOUT_SECONDS", 20.0)
         return cls(
-            mcp_url=_env("TWIGGY_MCP_URL") or DEFAULT_MCP_URL,
-            api_base_url=_env("TWIGGY_API_BASE_URL") or DEFAULT_API_BASE_URL,
+            mcp_url=default_mcp_url(),
+            api_base_url=default_api_base_url(),
             llm_provider=provider,
             llm_base_url=base_url,
             llm_api_key=api_key,

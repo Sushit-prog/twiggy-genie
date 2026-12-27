@@ -15,7 +15,13 @@ from twiggy_genie.agent.intents import (
     extract_quantity,
     parse_intent,
 )
-from twiggy_genie.agent.llm import IntentRouter, OpenAICompatibleIntentProvider, ProviderError
+from twiggy_genie.agent.llm import (
+    IntentRouter,
+    OpenAICompatibleIntentProvider,
+    ProviderError,
+    _merge_safety_constraints,
+)
+from twiggy_genie.agent.models import UserIntent
 from twiggy_genie.agent.safety import (
     budget_exceeded,
     diet_allows,
@@ -72,6 +78,17 @@ def test_deterministic_intent_criteria() -> None:
     assert intent.spicy is True
     assert intent.exclude_allergens == ["peanut"]
     assert intent.requested_diet == "veg"
+
+
+def test_find_request_does_not_turn_discovery_verb_into_dish_query() -> None:
+    intent = parse_intent("Find me a spicy vegetarian dinner under 350.")
+    assert intent.action == "order"
+    assert intent.query is None
+    assert intent.dish is None
+    assert intent.spicy is True
+    assert intent.requested_diet == "veg"
+    assert intent.max_total == 350
+    assert intent.ambiguous is False
 
     swap = parse_intent("swap the paneer for something less spicy")
     assert swap.target_dish == "paneer"
@@ -130,9 +147,12 @@ def test_safety_helpers_and_sanitization() -> None:
     assert "cart_fingerprint" not in preview
 
     redacted = sanitize_tool_arguments(
-        "place_order", {"confirmation_id": "id", "confirmation_token": "secret"}
+        "place_order", {"confirmation_id": "v1.k1.secret", "confirmation_token": "v1.k1.secret"}
     )
-    assert redacted == {"confirmation_id": "id", "confirmation_token": "[redacted]"}
+    assert redacted == {
+        "confirmation_id": "[redacted]",
+        "confirmation_token": "[redacted]",
+    }
     assert sanitize_tool_arguments("view_cart", {}) == {}
 
 
@@ -205,6 +225,15 @@ async def test_intent_router_falls_back_when_provider_fails() -> None:
     assert result.fallback_used is True
     assert result.provider == "deterministic"
     assert result.intent.max_total == 300
+
+
+def test_merge_safety_constraints_preserves_requested_diet() -> None:
+    local = parse_intent("spicy non-veg dinner under 350")
+    remote = UserIntent(action="order", spicy=True)
+    merged = _merge_safety_constraints(local, remote)
+    assert merged.requested_diet == "nonveg"
+    assert merged.max_total == 350
+    assert merged.spicy is True
 
 
 def test_agent_config_provider_selection(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -133,7 +133,10 @@ def sanitize_preview(preview: dict[str, Any] | None) -> dict[str, Any] | None:
 def sanitize_tool_arguments(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if tool_name == "place_order":
         safe = dict(arguments)
-        safe["confirmation_token"] = "[redacted]"
+        if "confirmation_id" in safe:
+            safe["confirmation_id"] = "[redacted]"
+        if "confirmation_token" in safe:
+            safe["confirmation_token"] = "[redacted]"
         return safe
     return {key: value for key, value in arguments.items()}
 

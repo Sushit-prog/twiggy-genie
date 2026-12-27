@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 from sqlalchemy import text
-from tests.conftest import _AUTH_SECRET, _PEPPERS
+from tests.conftest import _AUTH_SECRET, _PEPPERS, confirmation_uuid
 
 from twiggy_genie.commerce import auth_tokens
 
@@ -403,6 +403,52 @@ async def test_order_placement_uses_single_db_call(
     assert pepper not in str(params)
 
 
+async def test_confirmation_id_is_signed_token_and_alone_places_order(
+    client: httpx.AsyncClient, seeded: Any
+) -> None:
+    provisioned = await _provision(client, diet="veg")
+    headers = _headers(provisioned)
+    dishes = await _catalog_dishes(seeded)
+    dish = _pick_dish(dishes, veg_type="veg")
+    await client.post(
+        "/api/cart/items", json={"dish_id": dish["id"], "quantity": 1}, headers=headers
+    )
+    confirm = (await client.post("/api/orders/confirm", json={}, headers=headers)).json()
+    raw_token = confirm["confirmation_id"]
+    assert raw_token == confirm["confirmation_token"]
+    assert raw_token.startswith("v1.k1.")
+    assert confirmation_uuid(confirm) != uuid.UUID(str(provisioned["user_id"]))
+
+    bare_uuid = await client.post(
+        "/api/orders",
+        json={"confirmation_id": str(confirmation_uuid(confirm))},
+        headers=headers,
+    )
+    assert bare_uuid.status_code == 422
+    assert bare_uuid.json()["code"] == "confirmation_invalid"
+
+    tampered = await client.post(
+        "/api/orders",
+        json={"confirmation_id": raw_token[:-1] + ("x" if raw_token[-1] != "x" else "y")},
+        headers=headers,
+    )
+    assert tampered.status_code == 422
+    assert tampered.json()["code"] == "confirmation_invalid"
+
+    mismatched_optional = await client.post(
+        "/api/orders",
+        json={"confirmation_id": raw_token, "confirmation_token": raw_token + "x"},
+        headers=headers,
+    )
+    assert mismatched_optional.status_code == 422
+    assert mismatched_optional.json()["code"] == "confirmation_invalid"
+
+    placed = await client.post(
+        "/api/orders", json={"confirmation_id": raw_token}, headers=headers
+    )
+    assert placed.status_code == 201, placed.text
+
+
 async def test_eval_provision_and_profile_isolation(
     client: httpx.AsyncClient, seeded: Any
 ) -> None:
@@ -483,6 +529,7 @@ async def test_concurrent_first_time_cart_creation(
 async def test_confirmation_and_redemption_protections(
     client: httpx.AsyncClient, seeded: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("TWIGGY_AUTH_TOKEN_TTL_SECONDS", "60")
     provisioned = await _provision(client, diet="nonveg", city="Bengaluru")
     headers = _headers(provisioned)
     dishes = await _catalog_dishes(seeded)
@@ -528,7 +575,7 @@ async def test_confirmation_and_redemption_protections(
                 "SELECT expires_at, clock_timestamp() FROM public.order_confirmations "
                 "WHERE id = :cid"
             ),
-            {"cid": uuid.UUID(expired_confirmation["confirmation_id"])},
+            {"cid": confirmation_uuid(expired_confirmation)},
         )
     ).one()
     assert expiry_rows[0] < expiry_rows[1]
@@ -641,7 +688,7 @@ async def test_atomic_rollback_on_redemption_policy_violation(
     ).scalar_one()
     stored_fingerprint = await seeded.scalar(
         text("SELECT cart_fingerprint FROM public.order_confirmations WHERE id = :cid"),
-        {"cid": uuid.UUID(confirmation["confirmation_id"])},
+        {"cid": confirmation_uuid(confirmation)},
     )
     assert fingerprint == stored_fingerprint
 
@@ -663,5 +710,5 @@ async def test_atomic_rollback_on_redemption_policy_violation(
     ) == 0
     assert await seeded.scalar(
         text("SELECT used_at FROM public.order_confirmations WHERE id = :confirmation_id"),
-        {"confirmation_id": uuid.UUID(confirmation["confirmation_id"])},
+        {"confirmation_id": confirmation_uuid(confirmation)},
     ) is None

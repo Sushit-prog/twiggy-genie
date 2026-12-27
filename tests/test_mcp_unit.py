@@ -32,6 +32,11 @@ from twiggy_genie.mcp.server import (
     _restaurant_out,
     create_mcp_server,
 )
+from twiggy_genie.services.confirmation_tokens import (
+    EnvConfirmationKeyProvider,
+    issue_token,
+    parse_confirmation_identifier,
+)
 from twiggy_genie.services.errors import (
     CartOwnershipError,
     ConfirmationInvalidError,
@@ -60,10 +65,8 @@ async def test_tool_discovery_exposes_all_eight_tools_with_schemas() -> None:
 
     assert by_name["get_menu"]["inputSchema"]["required"] == ["restaurant_id"]
     assert by_name["add_to_cart"]["inputSchema"]["required"] == ["dish_id", "quantity"]
-    assert by_name["place_order"]["inputSchema"]["required"] == [
-        "confirmation_id",
-        "confirmation_token",
-    ]
+    assert by_name["place_order"]["inputSchema"]["required"] == ["confirmation_id"]
+    assert "confirmation_token" in by_name["place_order"]["inputSchema"]["properties"]
     assert by_name["track_order"]["inputSchema"]["required"] == ["order_id"]
     assert by_name["cancel_order"]["inputSchema"]["required"] == ["order_id"]
 
@@ -106,7 +109,10 @@ def test_input_schemas_reject_invalid_values_and_unknown_fields() -> None:
     with pytest.raises(ValidationError):
         ViewCartInput(delivery_lat=91)
     with pytest.raises(ValidationError):
-        PlaceOrderInput(confirmation_id="x", confirmation_token="")
+        PlaceOrderInput(confirmation_id="x" * 257)
+    with pytest.raises(ValidationError):
+        PlaceOrderInput(confirmation_id="v1.k1.test", confirmation_token="x" * 257)
+    assert PlaceOrderInput(confirmation_id="v1.k1.test").confirmation_token is None
 
     valid = SearchRestaurantsInput(city="Bengaluru", diet="veg", exclude_allergens=["peanut"])
     assert valid.city is not None and valid.city.value == "Bengaluru"
@@ -257,6 +263,14 @@ def test_error_mapping_uses_consistent_categories_without_leaks() -> None:
     assert unexpected.code == "internal_error"
     assert unexpected.message == "Internal server error"
 
+    from twiggy_genie.config import ConfigurationError
+
+    config_error = to_mcp_error(
+        ConfigurationError("TWIGGY_CONFIRMATION_PEPPERS must contain a JSON object")
+    )
+    assert config_error.code == "internal_error"
+    assert config_error.message == "Internal server error"
+
     payload = error_payload(AuthError("missing bearer token"))
     assert payload == {"error": {"code": "authentication_error", "message": "missing bearer token"}}
 
@@ -290,4 +304,36 @@ async def test_token_verifier_and_identity_resolution(
     with pytest.raises(AuthError):
         authenticated_user_id(
             AccessToken(token="x", client_id="x", scopes=[], subject="not-a-uuid")
+        )
+
+
+def test_parse_confirmation_identifier_requires_signed_token() -> None:
+    provider = EnvConfirmationKeyProvider(
+        peppers={"k1": "unit-test-pepper-at-least-32-characters-long"}, active_key="k1"
+    )
+    confirmation_id = uuid.uuid4()
+    issued = issue_token(confirmation_id, provider=provider)
+
+    parsed = parse_confirmation_identifier(issued.raw_token, provider=provider)
+    assert parsed.confirmation_id == confirmation_id
+    assert parse_confirmation_identifier(
+        issued.raw_token, provider=provider, confirmation_token=issued.raw_token
+    ) == parsed
+
+    for invalid in (
+        str(confirmation_id),
+        "",
+        "v1.k1.bad.bad",
+    ):
+        with pytest.raises(ConfirmationInvalidError):
+            parse_confirmation_identifier(invalid, provider=provider)
+
+    parts = issued.raw_token.split(".")
+    parts[3] = ("A" if parts[3][0] != "A" else "B") + parts[3][1:]
+    tampered = parse_confirmation_identifier(".".join(parts), provider=provider)
+    assert tampered.token_hash != parsed.token_hash
+
+    with pytest.raises(ConfirmationInvalidError):
+        parse_confirmation_identifier(
+            issued.raw_token, provider=provider, confirmation_token="v1.k1.other"
         )

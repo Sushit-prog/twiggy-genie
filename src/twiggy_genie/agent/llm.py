@@ -141,6 +141,10 @@ def _merge_safety_constraints(local: UserIntent, remote: UserIntent) -> UserInte
         update["exclude_allergens"] = sorted(
             set(remote.exclude_allergens) | set(local.exclude_allergens)
         )
+    if local.requested_diet and (
+        not remote.requested_diet or remote.requested_diet == "nonveg"
+    ):
+        update["requested_diet"] = local.requested_diet
     if local.action == "edit_quantity" and remote.action == "order":
         update["action"] = "edit_quantity"
         update["quantity"] = local.quantity

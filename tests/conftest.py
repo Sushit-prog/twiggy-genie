@@ -24,8 +24,13 @@ from twiggy_genie.api.app import create_app
 from twiggy_genie.config import DEFAULT_DATA_DIR
 from twiggy_genie.data.loader import DatasetBundle, load_dataset
 from twiggy_genie.db.seed import seed_catalog
+from twiggy_genie.services.confirmation_tokens import get_key_provider, parse_token
 
 Mutation = Callable[[Path], None]
+
+
+def confirmation_uuid(payload: dict[str, Any]) -> uuid.UUID:
+    return parse_token(payload["confirmation_id"], get_key_provider()).confirmation_id
 JsonMutation = Callable[[list[object]], None]
 
 _AUTH_SECRET = "test-auth-secret-at-least-32-chars-long"
