@@ -521,7 +521,7 @@ async def test_confirmation_and_redemption_protections(
     expired_issued = await client.post("/api/orders/confirm", json={}, headers=headers)
     assert expired_issued.status_code == 200, expired_issued.text
     expired_confirmation = expired_issued.json()
-    await asyncio.sleep(1.5)
+    await asyncio.sleep(4.0)
     expiry_rows = (
         await seeded.execute(
             text(
