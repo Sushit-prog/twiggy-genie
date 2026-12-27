@@ -8,11 +8,13 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from twiggy_genie.config import PROJECT_ROOT
+from twiggy_genie.config import PROJECT_ROOT, get_app_database_url
 from twiggy_genie.data.loader import DatasetLoadError
 from twiggy_genie.data.validation import DatasetValidationError
+from twiggy_genie.db.schema import RestaurantORM
 from twiggy_genie.db.seed import seed_catalog
 from twiggy_genie.db.session import session_scope
 
@@ -56,6 +58,20 @@ async def _seed_db(data_dir: Path | None) -> int:
     return 0
 
 
+async def _smoke_db() -> int:
+    try:
+        async with session_scope(get_app_database_url()) as session:
+            row = (await session.execute(select(RestaurantORM.id).limit(1))).first()
+        if row is None:
+            print("Smoke test failed: no rows in restaurants", file=sys.stderr)
+            return 2
+    except (RuntimeError, ValueError, SQLAlchemyError):
+        print("Smoke test failed.", file=sys.stderr)
+        return 2
+    print("Smoke test OK: read 1 row from restaurants")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage the Twiggy Genie PostgreSQL database.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -65,10 +81,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     seed_parser.add_argument(
         "--data-dir", type=Path, default=None, help="Dataset directory override."
     )
+    subparsers.add_parser("smoke", help="Read one restaurants row via APP_DATABASE_URL.")
 
     args = parser.parse_args(argv)
     if args.command == "init":
         return _init_db()
+    if args.command == "smoke":
+        return asyncio.run(_smoke_db())
     return asyncio.run(_seed_db(args.data_dir))
 
 
