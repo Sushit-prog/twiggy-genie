@@ -707,7 +707,7 @@ BEGIN
     END IF;
 END $$;
 ALTER ROLE twiggy_app LOGIN PASSWORD '<strong-app-password>'
-    NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOINHERIT;
+    NOCREATEROLE NOCREATEDB NOINHERIT;
 GRANT twiggy_owner TO neondb_owner WITH INHERIT TRUE, SET TRUE;
 GRANT USAGE, CREATE ON SCHEMA public TO twiggy_owner;
 GRANT USAGE ON SCHEMA public TO twiggy_app, twiggy_maintenance;
@@ -715,7 +715,10 @@ GRANT USAGE ON SCHEMA public TO twiggy_app, twiggy_maintenance;
 
 `GRANT twiggy_owner TO neondb_owner` is required on Neon because migrations 0002/0003
 preflight `pg_has_role(current_user, 'twiggy_owner', 'USAGE')` and `SET LOCAL ROLE
-twiggy_owner`; `twiggy_app` must not be a member of `twiggy_owner`.
+twiggy_owner`; `twiggy_app` must not be a member of `twiggy_owner`. Do not include
+`NOSUPERUSER` or `NOBYPASSRLS` in `ALTER ROLE` when running as `neondb_owner`: PostgreSQL
+16 requires SUPERUSER to change those attributes, and roles created by a non-superuser
+already have them disabled.
 
 ### Evaluation harness and results
 

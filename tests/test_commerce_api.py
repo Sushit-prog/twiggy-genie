@@ -91,6 +91,7 @@ async def test_eval_token_and_auth(client: httpx.AsyncClient, seeded: Any) -> No
         "diet": "jain",
         "allergens": ["peanut"],
         "city": "Bengaluru",
+        "address": None,
         "budget": 500,
     }
     uuid.UUID(str(provisioned["user_id"]))

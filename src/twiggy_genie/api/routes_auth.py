@@ -27,6 +27,7 @@ def _profile_response(provisioned: dict[str, object]) -> EvalProfileResponse:
         diet=ProfileDiet(str(provisioned["diet"])),
         allergens=[Allergen(str(item)) for item in (provisioned["allergens"] or [])],
         city=City(str(provisioned["city"])),
+        address=None if provisioned["address"] is None else str(provisioned["address"]),
         budget=None if provisioned["budget"] is None else int(provisioned["budget"]),
     )
 
@@ -43,6 +44,7 @@ async def signup(
         diet=payload.diet.value,
         allergens=[item.value for item in payload.allergens],
         city=payload.city.value,
+        address=payload.address,
         budget=payload.budget,
     )
     user_id = uuid.UUID(str(registered["user_id"]))
@@ -77,6 +79,7 @@ async def login(
             diet=profile.diet,
             allergens=[Allergen(item) for item in profile.allergens],
             city=profile.city,
+            address=profile.address,
             budget=profile.budget,
         ),
     )

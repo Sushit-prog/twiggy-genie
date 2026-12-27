@@ -15,7 +15,7 @@ from twiggy_genie.commerce.passwords import hash_password, verify_password
 pytestmark = pytest.mark.integration
 
 _AUTH_FUNCTIONS = (
-    "register_user(text, text, text, jsonb, text, integer)",
+    "register_user(text, text, text, jsonb, text, text, integer)",
     "get_user_auth_by_email(text)",
 )
 
@@ -39,6 +39,7 @@ async def test_signup_login_tokens_and_user_isolation(
         "diet": "veg",
         "allergens": ["peanut"],
         "city": "Bengaluru",
+        "address": "12 Indiranagar 100 Feet Road",
         "budget": 400,
     }
     signup_b = {
@@ -47,6 +48,7 @@ async def test_signup_login_tokens_and_user_isolation(
         "diet": "jain",
         "allergens": [],
         "city": "Pune",
+        "address": "  FC Road 45, Shivajinagar  ",
         "budget": None,
     }
     created_a = await client.post("/api/auth/signup", json=signup_a)
@@ -61,16 +63,23 @@ async def test_signup_login_tokens_and_user_isolation(
         "diet": "veg",
         "allergens": ["peanut"],
         "city": "Bengaluru",
+        "address": "12 Indiranagar 100 Feet Road",
         "budget": 400,
     }
     assert body_b["profile"] == {
         "diet": "jain",
         "allergens": [],
         "city": "Pune",
+        "address": "FC Road 45, Shivajinagar",
         "budget": None,
     }
     user_a = uuid.UUID(body_a["user_id"])
     user_b = uuid.UUID(body_b["user_id"])
+    stored_address = await app_session.scalar(
+        text("SELECT address FROM public.user_profiles WHERE user_id = :user_id"),
+        {"user_id": user_a},
+    )
+    assert stored_address == "12 Indiranagar 100 Feet Road"
     assert user_a != user_b
     assert verify_bearer_token(body_a["token"]) == user_a
     assert verify_bearer_token(body_b["token"]) == user_b
@@ -82,8 +91,10 @@ async def test_signup_login_tokens_and_user_isolation(
     profile_b = await client.get("/api/genie/profile", headers=headers_b)
     assert profile_a.json()["user_id"] == str(user_a)
     assert profile_a.json()["diet"] == "veg"
+    assert profile_a.json()["address"] == "12 Indiranagar 100 Feet Road"
     assert profile_b.json()["user_id"] == str(user_b)
     assert profile_b.json()["diet"] == "jain"
+    assert profile_b.json()["address"] == "FC Road 45, Shivajinagar"
 
     dishes = await _catalog_dishes(seeded)
     dish = _pick_dish(dishes, veg_type="veg", jain=True, excludes_allergen="peanut")
@@ -102,6 +113,7 @@ async def test_signup_login_tokens_and_user_isolation(
     )
     assert logged_in.status_code == 200, logged_in.text
     assert logged_in.json()["user_id"] == str(user_a)
+    assert logged_in.json()["profile"]["address"] == "12 Indiranagar 100 Feet Road"
     assert verify_bearer_token(logged_in.json()["token"]) == user_a
 
     wrong = await client.post(
@@ -175,6 +187,28 @@ async def test_signup_rejects_invalid_input(client: httpx.AsyncClient) -> None:
             "password": "strong-enough-secret",
             "diet": "veg",
             "city": "Pune",
+            "address": "18 MG Road",
         },
     )
     assert invalid_email.status_code == 422
+    missing_address = await client.post(
+        "/api/auth/signup",
+        json={
+            "email": "no-address@example.com",
+            "password": "strong-enough-secret",
+            "diet": "veg",
+            "city": "Pune",
+        },
+    )
+    assert missing_address.status_code == 422
+    blank_address = await client.post(
+        "/api/auth/signup",
+        json={
+            "email": "blank-address@example.com",
+            "password": "strong-enough-secret",
+            "diet": "veg",
+            "city": "Pune",
+            "address": "   ",
+        },
+    )
+    assert blank_address.status_code == 422

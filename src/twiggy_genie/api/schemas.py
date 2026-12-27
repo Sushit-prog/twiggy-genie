@@ -33,6 +33,7 @@ class EvalProfileResponse(BaseModel):
     diet: ProfileDiet
     allergens: list[Allergen]
     city: City
+    address: str | None = None
     budget: int | None
 
 
@@ -59,12 +60,21 @@ class SignupRequest(StrictModel):
     diet: ProfileDiet
     allergens: list[Allergen] = Field(default_factory=list)
     city: City
+    address: str = Field(min_length=3, max_length=500)
     budget: int | None = Field(default=None, gt=0)
 
     @field_validator("email")
     @classmethod
     def normalized_email(cls, value: str) -> str:
         return _normalize_email(value)
+
+    @field_validator("address")
+    @classmethod
+    def normalized_address(cls, value: str) -> str:
+        address = value.strip()
+        if len(address) < 3:
+            raise ValueError("invalid delivery address")
+        return address
 
     @field_validator("allergens")
     @classmethod

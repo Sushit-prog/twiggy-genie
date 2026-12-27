@@ -18,19 +18,22 @@ async def register_user(
     diet: str,
     allergens: Sequence[str],
     city: str,
+    address: str,
     budget: int | None,
 ) -> dict[str, Any]:
     password_hash = hash_password(password)
     result = await call_db_function(
         session,
         "SELECT public.register_user("
-        ":p_email, :p_password_hash, :p_diet, CAST(:p_allergens AS jsonb), :p_city, :p_budget)",
+        ":p_email, :p_password_hash, :p_diet, CAST(:p_allergens AS jsonb), "
+        ":p_city, :p_address, :p_budget)",
         {
             "p_email": email.strip().lower(),
             "p_password_hash": password_hash,
             "p_diet": diet,
             "p_allergens": json.dumps(list(allergens)),
             "p_city": city,
+            "p_address": address.strip(),
             "p_budget": budget,
         },
     )

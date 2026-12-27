@@ -13,7 +13,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _FUNCTION_SIGNATURES = (
-    "public.register_user(text, text, text, jsonb, text, integer)",
+    "public.register_user(text, text, text, jsonb, text, text, integer)",
     "public.get_user_auth_by_email(text)",
 )
 
@@ -87,6 +87,7 @@ CREATE OR REPLACE FUNCTION public.register_user(
     p_diet text,
     p_allergens jsonb,
     p_city text,
+    p_address text,
     p_budget integer DEFAULT NULL
 )
 RETURNS jsonb
@@ -116,6 +117,9 @@ BEGIN
         'Hyderabad', 'Mumbai', 'Pune') THEN
         RAISE EXCEPTION 'P2: invalid profile city' USING ERRCODE = '22023';
     END IF;
+    IF p_address IS NULL OR length(trim(p_address)) < 3 OR length(trim(p_address)) > 500 THEN
+        RAISE EXCEPTION 'P2: invalid profile address' USING ERRCODE = '22023';
+    END IF;
     IF p_budget IS NOT NULL AND p_budget <= 0 THEN
         RAISE EXCEPTION 'P2: invalid profile budget' USING ERRCODE = '22023';
     END IF;
@@ -135,8 +139,8 @@ BEGIN
     INSERT INTO public.users (id) VALUES (v_user_id);
     INSERT INTO public.user_credentials (user_id, email, password_hash)
     VALUES (v_user_id, p_email, p_password_hash);
-    INSERT INTO public.user_profiles (user_id, diet, allergens, city, budget)
-    VALUES (v_user_id, p_diet, p_allergens, p_city, p_budget)
+    INSERT INTO public.user_profiles (user_id, diet, allergens, city, address, budget)
+    VALUES (v_user_id, p_diet, p_allergens, p_city, trim(p_address), p_budget)
     RETURNING id INTO v_profile_id;
     RETURN jsonb_build_object(
         'user_id', v_user_id,
@@ -145,6 +149,7 @@ BEGIN
         'diet', p_diet,
         'allergens', p_allergens,
         'city', p_city,
+        'address', trim(p_address),
         'budget', p_budget
     );
 END
@@ -196,6 +201,7 @@ _PRIVILEGES = (
 def upgrade() -> None:
     _execute(_PREFLIGHT)
     _execute("SET LOCAL ROLE twiggy_owner;")
+    op.add_column("user_profiles", sa.Column("address", sa.String(length=500), nullable=True))
     op.create_table(
         "user_credentials",
         sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -226,4 +232,5 @@ def downgrade() -> None:
         + "\n".join(f"DROP FUNCTION IF EXISTS {sig};" for sig in reversed(_FUNCTION_SIGNATURES))
     )
     op.drop_table("user_credentials")
+    op.drop_column("user_profiles", "address")
     _execute("RESET ROLE;")

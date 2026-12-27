@@ -864,6 +864,7 @@
       const budgetValue = $("auth-budget").value.trim();
       body.diet = $("auth-diet").value;
       body.city = $("auth-city").value;
+      body.address = $("auth-address").value.trim();
       body.allergens = allergens;
       if (budgetValue) {
         const budget = parseInt(budgetValue, 10);

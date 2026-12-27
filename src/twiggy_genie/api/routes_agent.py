@@ -39,6 +39,7 @@ async def genie_profile(
         "diet": profile.diet.value,
         "allergens": list(profile.allergens),
         "city": profile.city.value,
+        "address": profile.address,
         "budget": profile.budget,
         "provider": service.config.llm_provider,
         "model": service.config.llm_model,

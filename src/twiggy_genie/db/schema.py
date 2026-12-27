@@ -95,6 +95,7 @@ class UserProfileORM(Base):
     diet: Mapped[str] = mapped_column(String(16), nullable=False)
     allergens: Mapped[list[str]] = mapped_column(JSON_COLUMN, nullable=False)
     city: Mapped[str] = mapped_column(String(64), nullable=False)
+    address: Mapped[str | None] = mapped_column(String(500), nullable=True)
     budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     user: Mapped[UserORM | None] = relationship(back_populates="profile")

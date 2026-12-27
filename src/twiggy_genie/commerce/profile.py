@@ -17,12 +17,13 @@ class EvalProfile:
     allergens: tuple[str, ...]
     city: City
     budget: int | None
+    address: str | None = None
 
 
 async def load_profile(session: AsyncSession, user_id: uuid.UUID) -> EvalProfile:
     result = await session.execute(
         text(
-            "SELECT diet, allergens, city, budget "
+            "SELECT diet, allergens, city, address, budget "
             "FROM public.user_profiles WHERE user_id = :user_id"
         ),
         {"user_id": user_id},
@@ -37,4 +38,5 @@ async def load_profile(session: AsyncSession, user_id: uuid.UUID) -> EvalProfile
         allergens=tuple(str(item) for item in (raw_allergens or [])),
         city=City(str(row["city"])),
         budget=None if row["budget"] is None else int(row["budget"]),
+        address=None if row["address"] is None else str(row["address"]),
     )
