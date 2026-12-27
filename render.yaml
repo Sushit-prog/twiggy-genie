@@ -2,7 +2,7 @@ services:
   - type: web
     name: twiggy-genie
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: "uv sync"
     startCommand: "bash scripts/start.sh"
